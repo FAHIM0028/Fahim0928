@@ -771,10 +771,7 @@ async function buildBaileysContent(payload, mentionsMap = {}) {
         const buf = await resolveAttachmentBuffer(item);
         if (!buf || buf.length === 0) {
           if (wantsAudio) {
-            console.error(
-              "[MISSING_AUDIO_BUFFER]:",
-              typeof item === "string" ? item : item?.path || "stream/buffer"
-            );
+            console.error("[FINAL_AUDIO_ERR] Empty/missing buffer for audio item");
           }
           continue;
         }
