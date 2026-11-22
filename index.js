@@ -82,7 +82,7 @@ async function boot() {
   commands.clear();
   loadCommands(path.join(__dirname, "cmds"));
   loadCommands(path.join(__dirname, "scripts", "cmds"));
-  loadCommands(path.join(__dirname, "script", "cmd", "event"));
+  loadCommands(path.join(__dirname, "script", "cmd"));
 
   const { state, saveCreds } = await useMultiFileAuthState("./auth_info");
   const sock = makeWASocket({
