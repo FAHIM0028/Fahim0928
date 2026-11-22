@@ -12,6 +12,15 @@ const path = require("path");
 const PREFIX = "!";
 const OWNER = "Siyamvirus";
 const commands = new Map();
+const chatHandlers = [];
+
+async function streamToBuffer(stream) {
+  const chunks = [];
+  for await (const chunk of stream) {
+    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+  }
+  return Buffer.concat(chunks);
+}
 
 function loadCommands(dirPath) {
   if (!fs.existsSync(dirPath)) return;
@@ -33,12 +42,17 @@ function loadCommands(dirPath) {
           cmd?.config?.name ||
           cmd?.name ||
           entry.name.replace(/\.js$/i, "").toLowerCase();
+
         if (name && typeof cmd === "function") {
           commands.set(name.toLowerCase(), cmd);
         } else if (name && typeof cmd?.run === "function") {
           commands.set(name.toLowerCase(), cmd.run);
         } else if (name && typeof cmd?.onStart === "function") {
           commands.set(name.toLowerCase(), cmd.onStart);
+        }
+
+        if (typeof cmd?.onChat === "function") {
+          chatHandlers.push(cmd.onChat);
         }
       } catch (e) {
         console.log(`Failed to load ${entry.name} (${OWNER}): ${e.message}`);
@@ -54,8 +68,28 @@ function buildApi(sock, msg) {
       if (typeof body === "string") {
         return await sock.sendMessage(target, { text: body });
       }
-      if (body && typeof body === "object" && body.body) {
-        return await sock.sendMessage(target, { text: String(body.body) });
+      if (body && typeof body === "object") {
+        const caption = body.body ? String(body.body) : "";
+        if (body.attachment) {
+          let imagePayload = null;
+          if (Buffer.isBuffer(body.attachment)) {
+            imagePayload = body.attachment;
+          } else if (typeof body.attachment === "string" && fs.existsSync(body.attachment)) {
+            imagePayload = fs.readFileSync(body.attachment);
+          } else if (body.attachment && typeof body.attachment[Symbol.asyncIterator] === "function") {
+            imagePayload = await streamToBuffer(body.attachment);
+          }
+
+          if (imagePayload) {
+            return await sock.sendMessage(target, {
+              image: imagePayload,
+              caption
+            });
+          }
+        }
+        if (caption) {
+          return await sock.sendMessage(target, { text: caption });
+        }
       }
     },
     setMessageReaction: async (emoji, messageID, threadID) => {
@@ -80,6 +114,8 @@ function buildEvent(msg, body, args, senderID, threadID) {
 
 async function boot() {
   commands.clear();
+  chatHandlers.length = 0;
+
   loadCommands(path.join(__dirname, "cmds"));
   loadCommands(path.join(__dirname, "scripts", "cmds"));
   loadCommands(path.join(__dirname, "script", "cmd"));
@@ -119,13 +155,27 @@ async function boot() {
       ""
     ).trim();
 
-    if (!rawText.startsWith(PREFIX)) return;
+    if (!rawText) return;
+
+    const api = buildApi(sock, msg);
+
+    if (!rawText.startsWith(PREFIX)) {
+      const event = buildEvent(msg, rawText, [], senderID, threadID);
+      for (const onChatFn of chatHandlers) {
+        try {
+          await onChatFn({ api, event, args: [] });
+        } catch (err) {
+          console.error(`onChat error (${OWNER}):`, err.message);
+        }
+      }
+      return;
+    }
 
     const parts = rawText.slice(PREFIX.length).trim().split(/\s+/);
     const cmdName = parts.shift()?.toLowerCase();
     if (!cmdName) return;
 
-    if (cmdName === "info") {
+    if (cmdName === "botinfo" || cmdName === "status") {
       await sock.sendMessage(threadID, {
         text: `Owner: ${OWNER}\nCommands Loaded: ${commands.size}`
       });
@@ -135,7 +185,6 @@ async function boot() {
     const handler = commands.get(cmdName);
     if (!handler) return;
 
-    const api = buildApi(sock, msg);
     const event = buildEvent(msg, rawText, parts, senderID, threadID);
 
     try {
