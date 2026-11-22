@@ -1,1 +1,156 @@
+# index.js
+Goat.newVersionDetected=You are using version %1, the latest version is %2. Please update to use the bot better by typing into the console/cmd command: %3
+Goat.autoRestart1=Bot will auto restart in %1
+Goat.autoRestart2=Bot will auto restart by cron job: %1
+Goat.googleApiTokenExpired=Google API refresh token has expired or been revoked, please get a new token at https://developers.google.com/oauthplayground/
 
+# bot/login/login.js
+login.currentlyLogged=WhatsApp login in progress
+login.notFoundDirAccount=Cannot find auth session file %1
+login.loginToken=Login with session token
+login.loginCookieString=Login with session string
+login.loginCookieNetscape=Login with session netscape
+login.loginCookieArray=Login with session array
+login.loginPassword=Login with WhatsApp QR / Pairing...
+login.accountError=Please enter valid WhatsApp session data into the file %7
+login.cannotFindAccount=Cannot find WhatsApp account session, scan QR or pair to login:
+login.chooseAccount=Login with WhatsApp QR / Pairing
+login.chooseToken=Login with session token
+login.chooseCookieString=Login with session string
+login.chooseCookieArray=Login with session array
+login.loginWith=You choose to %1
+login.inputEmail=> Please enter your WhatsApp phone number:
+login.inputPassword=> Please enter your pairing/auth key:
+login.input2FA=> Please enter the 2FA code (leave blank if you don't have 2FA enabled):
+login.inputToken=> Please enter your session token:
+login.inputCookieString=> Please enter your session string:
+login.inputCookieArray=> Please enter your session array:
+login.refreshCookie=Refreshing WhatsApp session...
+login.refreshCookieError=An error occurred when refreshing the WhatsApp session
+login.refreshCookieSuccess=Refreshed WhatsApp session successfully, restart the bot to use the new session
+login.refreshCookieWarning=You have enabled auto refresh mode, but session credentials are not configured
+login.tokenError=Session token is invalid or expired. Please enter a valid token into the file %2
+login.cookieError=Session data is invalid or expired.
+login.loginPasswordError=Error occurred when logging in with WhatsApp session
+login.loginSuccess=Successful WhatsApp login
+login.loginError=An error occurred while signing in to WhatsApp
+login.openDashboardSuccess=Successfully opened bot management page
+login.openDashboardError=An error occurred when opening the bot management page
+login.changeGbanData=DATA HAS BEEN CHANGED, IT IS CURRENTLY IMPOSSIBLE TO LAUNCH A BOT
+login.errorNoti=An error occurred when retrieving the message
+login.refreshFbstateSuccess=Refreshed %1 session file
+login.refreshFbstateError=An error occurred when refreshing the %1 session file
+login.youAreBanned=You have been banned from the Goat-Bot project
+login.runBot=Launch bot successfully, start receiving WhatsApp messages from users
+login.notLoggedIn=An error occurred, please scan QR / pair your WhatsApp account again
+login.callBackError=An error occurred when callback WhatsApp socket listener
+login.userBanned=You've been banned from using a bot!!
+login.checkGbanError=An error occurred while checking GBAN, try update source to latest version (open cmd and type: node update)
+login.gbanMessage=You have been banned from the Goat-Bot project on %1 for the reason: %2\n» Time: %3
+login.gbanMessageToDate=You have been banned from the Goat-Bot project on %1 for the reason: %2\n» Time: %3\n» To date: %4
+login.gbanAdminMessage=User %1 has been banned from the Goat-Bot project on %2 for the reason: %3
+login.openServerUptimeSuccess=🚀 Opened uptime server: %1
+login.openServerUptimeError=An error has occurred, cannot open server uptime
+login.restartListenMessage=Socket listener restart enabled every %1
+login.stopRestartListenMessage=Socket listener restart disabled
+login.restartListenMessageError=An error occurred when restarting socket listener
+login.restartListenMessage2=Successfully restarted socket listener
+login.refreshCookieAfter=Refreshing session after %1
+login.listenMqttClose=WhatsApp socket listener closed
+login.listenMqttCloseByUser=WhatsApp socket listener closed by user
+login.retryCheckLiveCookie=Retrying to check live session... %1
+login.startBotSuccess=Bot has been started successfully, start receiving WhatsApp messages from users
+
+version.tooOldVersion=You are using a too old version of Goat-Bot, please update to the latest version by typing the command: %1 into the cmd/console/terminal/shell
+
+# bot/custom.js
+custom.refreshedFb_dtsg=Refreshed WhatsApp session state successfully
+custom.refreshedFb_dtsgError=An error occurred when refreshing WhatsApp session state
+
+# bot/login/loadData.js
+loadData.loadThreadDataSuccess=Loaded %1 group's data successfully!
+loadData.loadUserDataSuccess=Loaded %1 user's data successfully!
+loadData.refreshingThreadData=Updating the information of the groups...
+loadData.refreshThreadDataSuccess=Updated information of %1 group!
+loadData.refreshThreadDataError=Something went wrong when updating the groups information!
+
+# bot/login/loadScripts.js
+loadScripts.loadScriptsError=The %1 files have an error during loading:
+loadScripts.loadScriptsNotMatchOrigin=The %1 files do not match the original files on the github project, make sure that these command files are reliable:
+loadScripts.NOT_FOUND=NOT FOUND IN THE ORIGINAL SOURCE CODE:
+loadScripts.NOT_MATCH=DOES NOT MATCH THE ORIGINAL SOURCE CODE:
+
+# bot/login/socketIO.js
+socketIO.connected= 𝙲𝙾𝙽𝙽𝙴𝙲𝚃𝙴𝙳 𝚃𝙾 𝚂𝙾𝙲𝙺𝙴𝚃.𝙸𝙾 𝚂𝙴𝚁𝚅𝙴𝚁Connected to socket.io server
+socketIO.error= 𝙰𝚗 𝙴𝚁𝚁𝙾𝚁 𝙾𝙲𝙲𝚄𝚁𝚁𝙴𝙳 𝚆𝙷𝙴𝙽 𝙲𝙾𝙽𝙽𝙴𝙲𝚃𝙸𝙽𝙶 𝚃𝙾 𝚃𝙷𝙴 𝚂𝙾𝙲𝙺𝙴𝚃.𝙸𝙾 𝚂𝙴𝚁𝚅𝙴𝚁
+
+# bot/handler/handlerCheckData.js
+handlerCheckData.cantCreateThread=𝙶𝚁𝙾𝚄𝙿𝚂 𝚆𝙸𝚃𝙷 𝙸𝙳 '%1' 𝙲𝙰𝙽𝙽𝙾𝚃 𝙱𝙴 𝚆𝚁𝙸𝚃𝚃𝙴𝙽 𝚃𝙾 𝚃𝙷𝙴 BÄŸĴÏĐ 𝙳𝙰𝚃𝙰𝙱𝙰𝚂𝙴 !
+handlerCheckData.cantCreateUser=𝚄𝚂𝙴𝚁 𝚆𝙸𝚃𝙷 𝙸𝙳 '%1'  𝙲𝙰𝙽𝙽𝙾𝚃 𝙱𝙴 𝚆𝚁𝙸𝚃𝚃𝙴𝙽 𝚃𝙾 𝚃𝙷𝙴 BÄŸĴÏĐ 𝙳𝙰𝚃𝙰𝙱𝙰𝚂𝙴!
+
+# bot/handler/handlerEvents.js
+handlerEvents.userBanned= ★彡[ জীবনের সবচেয়ে খারাপ সময় মানুষ জাতি আমাকে দূরে ঠেলে দিলেও, আমার আল্লাহ আমাকে কখনো দূরে ঠেলে দেন নাই। আলহামদুল্লিলাহ।
+ ]彡★
+handlerEvents.threadBanned= *ੈ✩‧₊˚༺ ❝ আল্লাহ তোমাদের চেহারা ও সম্পদের দিকে তাকান না, বরং তিনি তোমাদের অন্তর ও কর্মের দিকে তাকান। ❞(সহিহ মুসলিম: ২৫৬৪) ༻*ੈ✩‧₊˚
+handlerEvents.onlyAdminBox= 𝚃𝙷𝙸𝚂 𝙶𝚁𝙾𝚄𝙿 𝙸𝚂 𝙲𝚄𝚁𝚁𝙴𝙽𝚃𝙻𝚈 𝙾𝙽 𝙶𝚁𝙾𝚄𝙿 𝙰𝙳𝙼𝙸𝙽 𝙼𝙾𝙾𝙳 𝙽𝙾𝚆 SIYAM-𝙱𝙾𝚃-👾 𝙰𝚅𝙰𝙸𝙻𝙰𝙱𝙻𝙴 𝙾𝙽𝙻𝚈 𝙵𝙾𝚁 𝙶𝚁𝙾𝚄𝙿 𝙰𝙳𝙼𝙸𝙽
+handlerEvents.onlyAdminBot=📛 |- 𝙲𝚄𝚁𝚁𝙴𝙽𝚃𝙻𝚈 𝙾𝙽𝙻𝚈 _siyam_ 𝙲𝙰𝙽 𝚄𝚂𝙴 𝚃𝙷𝙴 𝙱𝙾𝚃
+handlerEvents.commandNotFound= 𝗖͜͡𝗼𝗺𝗺𝗮𝗻𝗱 𝗻͜͡𝗼𝘁 𝗳𝗼𝘂𝗻𝗱 💗💤\n\n𝗰͜͡𝗮𝗹𝗹 𝗯𝗼𝘁 𝗼𝘄𝗻𝗲𝗿 𝗦𝗶𝘆𝗮𝗺 𝘃𝗮𝗶🪄✨🖤 "%1" 
+handlerEvents.commandNotFound2= 
+handlerEvents.commandSyntaxError= 𝚃𝙷𝙴  𝗦𝗶͜͡𝘆𝗮𝗺-𝙱𝙾𝚃-👾 𝙲𝙼𝙳 𝙰𝚁𝙴 𝚈𝙾𝚄 𝚄𝚂𝙸𝙽𝙶 𝙸𝚂 𝚆𝚁𝙾𝙽𝙶 𝚂𝚈𝙽𝚃𝙰𝚇, 𝙿𝙻𝙴𝙰𝚂𝙴 𝚃𝚈𝙿𝙴 %1𝙷𝙴𝙻𝙿 %2 𝚃𝙾 𝚂𝙴𝙴 𝚃𝙷𝙴 𝙳𝙴𝚃𝙰𝙸𝙻𝚂 𝙾𝙵  𝗦𝗶͜͡𝘆𝗮𝗺-𝙱𝙾𝚃-👾 𝙰𝙻𝙻 𝙲𝙼𝙳𝚂 𝙰𝙽𝙳 𝙷𝙾𝚆 𝚃𝙾 𝚄𝚂𝙴 𝙲𝙼𝙳
+handlerEvents.onlyAdmin=📛 |- ⚡╭────────────◊⚠️\n\nএই কমান্ড শুধুমাত্র বস সিয়াম ব্যবহার করতে পারবে 🏴‍☠️🚩💥\nতুই ভূলেও চেষ্টা করিস না হতভাগা 💤🏴‍☠️\n╰────────────◊💖⚡⚡ "%1"
+handlerEvents.onlyAdminToUseOnReply=📛 |- ⚡╭────────────◊⚠️\n\nএই কমান্ড শুধুমাত্র বস সিয়াম ব্যবহার করতে পারবে 🏴‍☠️🚩💥\nতুই ভূলেও চেষ্টা করিস না হতভাগা 💤🏴‍☠️\n╰────────────◊💖⚡⚡ "%1"
+handlerEvents.onlyAdminToUseOnReaction=📛 |- ⚡╭────────────◊⚠️\n\nএই কমান্ড শুধুমাত্র বস সিয়াম ব্যবহার করতে পারবে 🏴‍☠️🚩💥\nতুই ভূলেও চেষ্টা করিস না হতভাগা 💤🏴‍☠️\n╰────────────◊💖⚡⚡  "%1"
+handlerEvents.onlyAdminBot2=📛 |- 𝙷𝙰𝙷𝙰𝙷𝙰 𝚃𝙷𝙸𝚂 𝙲𝙼𝙳 𝚄𝚂𝙸𝙽𝙶 𝙾𝙽𝙻𝚈 𝙰𝙳𝙼𝙸𝙽 "%1"
+handlerEvents.onlyAdminBot2ToUseOnReply=📛 |- ⚡╭────────────◊⚠️\n\nএই কমান্ড শুধুমাত্র বস সিয়াম ব্যবহার করতে পারবে 🏴‍☠️🚩💥\nতুই ভূলেও চেষ্টা করিস না হতভাগা 💤🏴‍☠️\n╰────────────◊💖⚡⚡ "%1"
+handlerEvents.onlyAdminBot2ToUseOnReaction=📛 |- ⚡╭────────────◊⚠️\n\nএই কমান্ড শুধুমাত্র বস সিয়াম ব্যবহার করতে পারবে 🏴‍☠️🚩💥\nতুই ভূলেও চেষ্টা করিস না হতভাগা 💤🏴‍☠️\n╰────────────◊💖⚡⚡ "%1"
+handlerEvents.waitingForCommand=⏱|- 𝚈𝙾𝚄 𝙰𝚁𝙴 𝙸𝙽 𝚃𝙷𝙴 𝚆𝙰𝙸𝚃𝙸𝙽𝙶 𝚃𝙸𝙼𝙴 𝚃𝙾 𝚄𝚂𝙴 𝚃𝙷𝙸𝚂 𝙲𝙼𝙳 𝙿𝙻𝙴𝙰𝚂𝙴 𝙲𝙾𝙼𝙴 𝙱𝙰𝙲𝙺 𝙰𝙵𝚃𝙴𝚁 %1\ - 𝚂𝙿𝙰𝙼 𝙺𝙾𝚁𝙻𝙴 𝚃𝚄𝙸 𝙶𝙰𝚈/𝙻𝙴𝚂𝙱𝙸𝙰𝙽-🤡
+handlerEvents.errorOccurred=📛 [ %1 ]\n𝙰𝚗 𝙴𝚁𝚁𝙾𝚁 𝙾𝙲𝙲𝚄𝚁𝚁𝙴𝙳 𝙰𝚃 𝙲𝙼𝙳 "%2"\n\n%3
+handlerEvents.errorOccurred2=📛 [ %1 ]\n𝙰𝚗 𝙴𝚁𝚁𝙾𝚁 𝙾𝙲𝙲𝚄𝚁𝚁𝙴𝙳 𝙰𝚃 𝙲𝙼𝙳 𝙾𝙽𝙲𝙷𝙰𝚃 "%2"\n\n%3
+handlerEvents.errorOccurred3=📛 [ %1 ]\n𝙰𝚗 𝙴𝚁𝚁𝙾𝚁 𝙾𝙲𝙲𝚄𝚁𝚁𝙴𝙳 𝚆𝙷𝙴𝙽 𝙴𝚇𝙴𝙲𝚄𝚃𝙸𝙽𝙶 𝙾𝙽𝚁𝙴𝙿𝙻𝚈 𝙰𝚃 𝙲𝙼𝙳"%2"\n\n%3
+handlerEvents.errorOccurred4=📛 [ %1 ]\n𝚗 𝙴𝚁𝚁𝙾𝚁 𝙾𝙲𝙲𝚄𝚁𝚁𝙴𝙳 𝚆𝙷𝙴𝙽 𝙴𝚇𝙴𝙲𝚄𝚃𝙸𝙽𝙶 𝙾𝙽𝙰𝚁𝙴𝙰𝙲𝚃𝙸𝙾𝙽 𝙰𝚃 𝙲𝙼𝙳"%2"\n\n%3
+handlerEvents.errorOccurred5=📛 [ %1 ]\n𝙰𝚗 𝙴𝚁𝚁𝙾𝚁 𝙾𝙲𝙲𝚄𝚁𝚁𝙴𝙳 𝚆𝙷𝙴𝙽 𝙴𝚇𝙴𝙲𝚄𝚃𝙸𝙽𝙶 𝙾𝙽𝙴𝚅𝙴𝙽𝚃 𝙰𝚃 𝙲𝙼𝙳 "%2"\n\n%3
+handlerEvents.errorOccurred6=📛 [ %1 ]\n𝚗 𝙴𝚁𝚁𝙾𝚁 𝙾𝙲𝙲𝚄𝚁𝚁𝙴𝙳 𝚆𝙷𝙴𝙽 𝙴𝚇𝙴𝙲𝚄𝚃𝙸𝙽𝙶 𝙾𝙽𝙴𝚅𝙴𝙽𝚃 𝙰𝚃 𝙲𝙼𝙳 "%2"\n\n%3
+handlerEvents.errorOccurred7=📛 [ %1 ]\n𝙰𝚗 𝙴𝚁𝚁𝙾𝚁 𝙾𝙲𝙲𝚄𝚁𝚁𝙴𝙳 𝚆𝙷𝙴𝙽 𝙴𝚇𝙴𝙲𝚄𝚃𝙸𝙽𝙶 𝙾𝙽𝙰𝙽𝚈𝙴𝚅𝙴𝙽𝚃 𝙰𝚃 𝙲𝙼𝙳"%2"\n\n%3
+handlerEvents.cannotFindCommandName=📛 𝙲𝙰𝙽𝙽𝙾𝚃 𝙵𝙸𝙽𝙳 𝙲𝙼𝙳 𝚃𝙾 𝙴𝚇𝙴𝙲𝚄𝚃𝙴 𝚃𝙷𝙸𝚂 𝚁𝙴𝙿𝙻𝚈!
+handlerEvents.cannotFindCommand=📛 𝙲𝙰𝙽𝙽𝙾𝚃 𝙵𝙸𝙽𝙳 𝙲𝙼𝙳 "%1" 𝚃𝙾 𝙴𝚇𝙴𝙲𝚄𝚃𝙴 𝚃𝙷𝙸𝚂 𝚁𝙴𝙿𝙻𝚈!
+
+# bot/autoUptime.js
+autoUptime.autoUptimeTurnedOn=AutoUptime mode turned on
+
+# database/controller/index.js
+indexController.connectingMongoDB=Connecting local JSON/store database
+indexController.connectMongoDBSuccess=Successfully connected local store database!
+indexController.connectMongoDBError=An error occurred when connecting the local store database:
+indexController.connectingMySQL=Connecting a local store database
+indexController.connectMySQLSuccess=Successfully connected local store database!
+indexController.connectMySQLError=An error occurred while connecting to a local store database:
+
+# updater.js
+updater.updateTooFast=Please wait at least 5 minutes after the latest commit to update without error, %1 minutes %2 seconds left
+updater.latestVersion=You are using the latest version
+updater.cantFindVersion=You are using an undefined version (%1), please check your package.json file again
+updater.newVersions=There are %1 new versions to update, starting to update...
+updater.updateSuccess=Update successfully%1
+updater.configChanged=The %1 has been changed, please check your config.json file again
+updater.installingPackages=Installing dependencies for bot...
+updater.installSuccess=Installed dependencies successfully, restart the bot to use the new version
+updater.backupSuccess=Successfully backed up changed files, see in the %1 folder
+updater.restartToApply=. Restart the bot to apply the new version
+updater.skipFile=There is a new version of the %1 file, but you have skipped this file during the update process with the comment %2 in this file
+
+# dashboard/routes/verifywhatsapp.js
+verifywhatsapp.sendCode=Your WhatsApp verification code is:\n%1\nThe verification code is valid for %2 minutes
+
+# utils.js
+utils.errorOccurred= An error occurred:\n\n%1
+
+# for command
+command.restartedBot=Bot has been restarted
+
+# dashboard/app.js
+app.googleApiRefreshTokenExpired=Google API refresh token has expired or been revoked, please get a new token at https://developers.google.com/oauthplayground/
+app.tooManyRequests=Too many requests in the last minute. Please try again later.
+app.notPermissionChangeFbstate=You do not have permission to change session state!
+app.notFoundFbstate=Please enter session state!
+app.changedFbstateSuccess=Successfully changed session state!
+app.serverError=Server an error, please try again later!
