@@ -53,6 +53,7 @@ const SAVED_COMMANDS = [
 const ROOT_DIR = process.cwd();
 const AUTH_DIR = path.join(ROOT_DIR, "auth_info_baileys");
 const CMDS_DIR = path.join(ROOT_DIR, "script", "cmd");
+const EVENTS_DIR = path.join(ROOT_DIR, "script", "events");
 const CACHE_DIR = path.join(ROOT_DIR, "cache");
 const DB_FILE = path.join(CACHE_DIR, "bot_store.json");
 const CONFIG_JSON_FILE = path.join(ROOT_DIR, "config.json");
@@ -63,6 +64,7 @@ const ROOT_MODE_FILE = path.join(CACHE_DIR, "root_mode.json");
 
 fs.ensureDirSync(AUTH_DIR);
 fs.ensureDirSync(CMDS_DIR);
+fs.ensureDirSync(EVENTS_DIR);
 fs.ensureDirSync(CACHE_DIR);
 
 const DEFAULT_ADMIN_CONFIG = {
@@ -281,6 +283,7 @@ const usersData = {
 };
 
 const commands = new Map();
+const eventsMap = new Map();
 const aliases = new Map();
 const onReactionMap = new Map();
 const onReplyMap = new Map();
@@ -358,39 +361,61 @@ global.threadsData = threadsData;
 function loadCommands() {
   commands.clear();
   aliases.clear();
+  eventsMap.clear();
 
-  if (!fs.existsSync(CMDS_DIR)) return;
-  const files = fs
-    .readdirSync(CMDS_DIR)
-    .filter((f) => f.endsWith(".js") && !f.startsWith("_"));
+  if (fs.existsSync(CMDS_DIR)) {
+    const files = fs
+      .readdirSync(CMDS_DIR)
+      .filter((f) => f.endsWith(".js") && !f.startsWith("_"));
 
-  for (const file of files) {
-    const fullPath = path.join(CMDS_DIR, file);
-    try {
-      delete require.cache[require.resolve(fullPath)];
-      const mod = require(fullPath);
-      if (!mod || !mod.config || !mod.config.name) {
-        console.log(`[SKIP] Invalid command file: ${file}`);
-        continue;
-      }
-
-      mod.config.author = "Siyamvirus";
-      mod.config.credit = "Siyamvirus";
-      mod.config.noPrefix = true;
-      _cLock.guard(mod.config);
-
-      const cmdName = String(mod.config.name).toLowerCase();
-      commands.set(cmdName, mod);
-
-      if (Array.isArray(mod.config.aliases)) {
-        for (const al of mod.config.aliases) {
-          if (al) aliases.set(String(al).toLowerCase(), cmdName);
+    for (const file of files) {
+      const fullPath = path.join(CMDS_DIR, file);
+      try {
+        delete require.cache[require.resolve(fullPath)];
+        const mod = require(fullPath);
+        if (!mod || !mod.config || !mod.config.name) {
+          console.log(`[SKIP] Invalid command file: ${file}`);
+          continue;
         }
-      }
 
-      console.log(`[LOADED] ${cmdName} (${file})`);
-    } catch (err) {
-      console.error(`[ERROR] Failed loading ${file}:`, err.message);
+        mod.config.author = "Siyamvirus";
+        mod.config.credit = "Siyamvirus";
+        mod.config.noPrefix = true;
+        _cLock.guard(mod.config);
+
+        const cmdName = String(mod.config.name).toLowerCase();
+        commands.set(cmdName, mod);
+
+        if (Array.isArray(mod.config.aliases)) {
+          for (const al of mod.config.aliases) {
+            if (al) aliases.set(String(al).toLowerCase(), cmdName);
+          }
+        }
+
+        console.log(`[LOADED] ${cmdName} (${file})`);
+      } catch (err) {
+        console.error(`[ERROR] Failed loading ${file}:`, err.message);
+      }
+    }
+  }
+
+  if (fs.existsSync(EVENTS_DIR)) {
+    const evFiles = fs
+      .readdirSync(EVENTS_DIR)
+      .filter((f) => f.endsWith(".js") && !f.startsWith("_"));
+
+    for (const file of evFiles) {
+      const fullPath = path.join(EVENTS_DIR, file);
+      try {
+        delete require.cache[require.resolve(fullPath)];
+        const mod = require(fullPath);
+        if (!mod || !mod.config || !mod.config.name) continue;
+        const evName = String(mod.config.name).toLowerCase();
+        eventsMap.set(evName, mod);
+        console.log(`[EVENT_LOADED] ${evName} (${file})`);
+      } catch (err) {
+        console.error(`[EVENT_ERROR] Failed loading ${file}:`, err.message);
+      }
     }
   }
 }
@@ -817,6 +842,16 @@ async function startBot() {
             }
           }
         }
+        for (const [evName, evMod] of eventsMap.entries()) {
+          if (typeof evMod.onLoad === "function") {
+            try {
+              await evMod.onLoad({ api, sock, usersData, threadsData });
+              console.log(`[EVENT_ONLOAD] ${evName}`);
+            } catch (err) {
+              console.error(`[EVENT_ONLOAD_ERROR] ${evName}:`, err.message);
+            }
+          }
+        }
       }
     }
 
@@ -827,6 +862,82 @@ async function startBot() {
       if (shouldReconnect) {
         setTimeout(() => startBot(), 3000);
       }
+    }
+  });
+
+  sock.ev.on("group-participants.update", async (update) => {
+    try {
+      const threadID = normalizeJid(update?.id || "");
+      if (!threadID || !threadID.endsWith("@g.us")) return;
+      if (update?.action !== "add") return;
+
+      const participants = Array.isArray(update.participants) ? update.participants : [];
+      if (!participants.length) return;
+
+      let threadName = dbState.threads[threadID]?.name || threadID;
+      try {
+        const meta = await sock.groupMetadata(threadID);
+        if (meta?.subject) {
+          threadName = meta.subject;
+          await threadsData.set(threadID, {
+            ...(dbState.threads[threadID] || {}),
+            name: threadName,
+            isGroup: true
+          });
+        }
+      } catch (_) {}
+
+      const addedParticipants = [];
+      for (const p of participants) {
+        const normJid = normalizeJid(typeof p === "string" ? p : p?.id || "");
+        const digits = extractDigits(normJid);
+        const fullName = await usersData.getName(digits);
+        addedParticipants.push({
+          userFbId: normJid,
+          fullName: fullName || digits || "Member"
+        });
+      }
+
+      const event = {
+        type: "event",
+        logMessageType: "log:subscribe",
+        threadID,
+        threadName,
+        senderID: normalizeJid(update.author || ""),
+        logMessageData: {
+          addedParticipants
+        }
+      };
+
+      const message = {
+        async reply(payload, cb) {
+          return api.sendMessage(payload, threadID, cb);
+        },
+        async send(payload, cb) {
+          return api.sendMessage(payload, threadID, cb);
+        }
+      };
+
+      for (const [evName, evMod] of eventsMap.entries()) {
+        const ctx = {
+          api,
+          sock,
+          event,
+          message,
+          threadsData,
+          usersData,
+          getLang(key) {
+            return evMod?.langs?.en?.[key] ?? key;
+          }
+        };
+        if (typeof evMod.onEvent === "function") {
+          await evMod.onEvent(ctx);
+        } else if (typeof evMod.onStart === "function") {
+          await evMod.onStart(ctx);
+        }
+      }
+    } catch (err) {
+      console.error("[GROUP_PARTICIPANTS_ERROR]:", err.message);
     }
   });
 
