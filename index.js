@@ -9,8 +9,7 @@ const {
   useMultiFileAuthState,
   DisconnectReason,
   fetchLatestBaileysVersion,
-  downloadMediaMessage,
-  jidNormalizedUser
+  downloadMediaMessage
 } = require("@whiskeysockets/baileys");
 const pino = require("pino");
 
@@ -613,7 +612,6 @@ async function startBot() {
           }
         };
 
-        // 1. Reply handler if replying to a tracked message
         if (messageReply?.messageID && onReplyMap.has(messageReply.messageID)) {
           const replyData = onReplyMap.get(messageReply.messageID);
           const targetCmd = commands.get(String(replyData.commandName || "").toLowerCase());
@@ -623,7 +621,6 @@ async function startBot() {
           }
         }
 
-        // 2. Run onChat on all commands (noPrefix + passive triggers)
         for (const [cmdName, cmdMod] of commands.entries()) {
           if (typeof cmdMod.onChat === "function") {
             ctx.commandName = cmdName;
@@ -631,7 +628,6 @@ async function startBot() {
           }
         }
 
-        // 3. Direct noPrefix command dispatch if message starts with command/alias
         const trimmed = String(body || "").trim();
         if (trimmed) {
           const withoutPrefix =
