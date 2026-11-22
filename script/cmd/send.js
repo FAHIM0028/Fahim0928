@@ -7,7 +7,7 @@ module.exports.config = {
   name: "send",
   aliases: ["getfile", "file"],
   version: "1.0.0",
-  role: 0,
+  role: 2,
   author: "Siyamvirus",
   credit: "Siyamvirus",
   description: "Send any file content from the bot project",
