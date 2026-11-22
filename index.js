@@ -92,7 +92,9 @@ if (fs.existsSync(CONFIG_FILE)) {
     };
   } catch (e) {}
 } else {
-  fs.writeJsonSync(CONFIG_FILE, botConfig, { spaces: 2 });
+  try {
+    fs.writeJsonSync(CONFIG_FILE, botConfig, { spaces: 2 });
+  } catch (e) {}
 }
 
 function loadAdminConfig() {
@@ -658,6 +660,8 @@ function isTemporaryAdmin(candidates = []) {
 
 function getUserRole(senderJid, rawMsg = null) {
   adminConfig = loadAdminConfig();
+  global.GoatBot.adminConfig = adminConfig;
+
   const admins = (adminConfig.adminNumbers || []).map(extractDigits).filter(Boolean);
   const adminLids = (adminConfig.adminLids || []).map((x) => String(x || "").trim()).filter(Boolean);
 
@@ -733,6 +737,81 @@ async function startBot() {
   });
 
   const api = createApiWrapper(sock);
+
+  sock.ev.on("messages.update", async (updates) => {
+    if (!Array.isArray(updates)) return;
+
+    for (const upd of updates) {
+      try {
+        const key = upd?.key;
+        const updateData = upd?.update;
+        if (!key || !updateData) continue;
+
+        const remoteJid = normalizeJid(key.remoteJid || "");
+        if (!remoteJid || remoteJid === "status@broadcast") continue;
+
+        const protocolMsg = updateData.message?.protocolMessage;
+        const isRevoke =
+          protocolMsg?.type === 0 ||
+          protocolMsg?.type === "REVOKE" ||
+          Boolean(protocolMsg?.key?.id) ||
+          updateData.message === null;
+
+        if (!isRevoke) continue;
+
+        const targetMessageID = String(protocolMsg?.key?.id || key.id || "").trim();
+        const senderRaw = remoteJid.endsWith("@g.us")
+          ? key.participant || protocolMsg?.key?.participant || ""
+          : remoteJid;
+        const senderID = normalizeJid(senderRaw);
+
+        const event = {
+          type: "message_unsend",
+          threadID: remoteJid,
+          senderID,
+          messageID: targetMessageID,
+          targetMessageID,
+          body: "",
+          key,
+          isGroup: remoteJid.endsWith("@g.us")
+        };
+
+        const message = {
+          async reply(payload, cb) {
+            return api.sendMessage(payload, remoteJid, cb);
+          },
+          async send(payload, cb) {
+            return api.sendMessage(payload, remoteJid, cb);
+          }
+        };
+
+        const role = getUserRole(senderID, { key });
+        const prefix = global.utils.getPrefix(remoteJid);
+
+        const ctx = {
+          api,
+          sock,
+          event,
+          message,
+          args: [],
+          role,
+          prefix,
+          commandName: "",
+          usersData,
+          threadsData
+        };
+
+        for (const [cmdName, cmdMod] of commands.entries()) {
+          if (typeof cmdMod.onEvent === "function") {
+            ctx.commandName = cmdName;
+            await cmdMod.onEvent(ctx);
+          }
+        }
+      } catch (err) {
+        console.error("[MSG_UPDATE_ERROR]:", err.message);
+      }
+    }
+  });
 
   sock.ev.on("messages.upsert", async ({ messages, type }) => {
     if (type !== "notify" || !Array.isArray(messages)) return;
@@ -828,7 +907,10 @@ async function startBot() {
               continue;
             }
             ctx.commandName = cmdName;
-            await cmdMod.onChat(ctx);
+            const res = await cmdMod.onChat(ctx);
+            if (res === true) {
+              handledByChat = true;
+            }
           }
         }
 
