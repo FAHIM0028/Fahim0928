@@ -52,6 +52,8 @@ const CMDS_DIR = path.join(ROOT_DIR, "script", "cmd");
 const CACHE_DIR = path.join(ROOT_DIR, "cache");
 const DB_FILE = path.join(CACHE_DIR, "bot_store.json");
 const CONFIG_FILE = path.join(ROOT_DIR, "config.json");
+const ADMIN_CONFIG_FILE = path.join(CACHE_DIR, "admin_config.json");
+const TEMP_ADMINS_FILE = path.join(CACHE_DIR, "temp_admins.json");
 
 fs.ensureDirSync(AUTH_DIR);
 fs.ensureDirSync(CMDS_DIR);
@@ -64,6 +66,13 @@ const DEFAULT_CONFIG = {
   adminLids: [],
   botName: "Siyamvirus Bot",
   trackedCommands: SAVED_COMMANDS
+};
+
+const DEFAULT_ADMIN_CONFIG = {
+  strictPermission: true,
+  ownerNumbers: ["8801940984562"],
+  adminNumbers: ["8801940984562"],
+  adminLids: []
 };
 
 let botConfig = { ...DEFAULT_CONFIG };
@@ -85,6 +94,49 @@ if (fs.existsSync(CONFIG_FILE)) {
 } else {
   fs.writeJsonSync(CONFIG_FILE, botConfig, { spaces: 2 });
 }
+
+function loadAdminConfig() {
+  let base = { ...DEFAULT_ADMIN_CONFIG };
+  if (fs.existsSync(ADMIN_CONFIG_FILE)) {
+    try {
+      const loaded = fs.readJsonSync(ADMIN_CONFIG_FILE, { throws: false }) || {};
+      base = {
+        ...DEFAULT_ADMIN_CONFIG,
+        ...loaded,
+        strictPermission: loaded.strictPermission !== false,
+        ownerNumbers: Array.from(
+          new Set([
+            ...(DEFAULT_ADMIN_CONFIG.ownerNumbers || []),
+            ...(loaded.ownerNumbers || [])
+          ])
+        ),
+        adminNumbers: Array.from(
+          new Set([
+            ...(DEFAULT_ADMIN_CONFIG.adminNumbers || []),
+            ...(botConfig.adminNumbers || []),
+            ...(loaded.adminNumbers || [])
+          ])
+        ),
+        adminLids: Array.from(
+          new Set([
+            ...(DEFAULT_ADMIN_CONFIG.adminLids || []),
+            ...(botConfig.adminLids || []),
+            ...(loaded.adminLids || [])
+          ])
+        )
+      };
+    } catch (e) {}
+  } else {
+    try {
+      fs.writeJsonSync(ADMIN_CONFIG_FILE, base, { spaces: 2 });
+    } catch (e) {}
+  }
+  return base;
+}
+
+let adminConfig = loadAdminConfig();
+botConfig.adminNumbers = adminConfig.adminNumbers;
+botConfig.adminLids = adminConfig.adminLids;
 
 let dbState = {
   threads: {},
@@ -196,9 +248,22 @@ const commands = new Map();
 const aliases = new Map();
 const onReactionMap = new Map();
 const onReplyMap = new Map();
+const processedMsgIds = new Set();
+
+function markMessageProcessed(msgId) {
+  if (!msgId) return false;
+  if (processedMsgIds.has(msgId)) return true;
+  processedMsgIds.add(msgId);
+  if (processedMsgIds.size > 5000) {
+    const oldest = processedMsgIds.values().next().value;
+    processedMsgIds.delete(oldest);
+  }
+  return false;
+}
 
 global.GoatBot = {
   config: botConfig,
+  adminConfig,
   botID: "",
   onReaction: onReactionMap,
   onReply: onReplyMap
@@ -206,6 +271,7 @@ global.GoatBot = {
 
 global.client = {
   dirConfig: CONFIG_FILE,
+  dirAdminConfig: ADMIN_CONFIG_FILE,
   savedCommands: SAVED_COMMANDS
 };
 
@@ -560,9 +626,40 @@ function createApiWrapper(sock) {
   return api;
 }
 
+function isTemporaryAdmin(candidates = []) {
+  try {
+    if (!fs.existsSync(TEMP_ADMINS_FILE)) return false;
+    const tempAdmins = fs.readJsonSync(TEMP_ADMINS_FILE, { throws: false });
+    if (!tempAdmins || typeof tempAdmins !== "object") return false;
+
+    const now = Date.now();
+    let changed = false;
+    let matched = false;
+
+    for (const [digits, info] of Object.entries(tempAdmins)) {
+      if (!info || !info.expiresAt || now >= Number(info.expiresAt)) {
+        delete tempAdmins[digits];
+        changed = true;
+        continue;
+      }
+      if (candidates.includes(extractDigits(digits))) {
+        matched = true;
+      }
+    }
+
+    if (changed) {
+      fs.writeJsonSync(TEMP_ADMINS_FILE, tempAdmins, { spaces: 2 });
+    }
+    return matched;
+  } catch (e) {
+    return false;
+  }
+}
+
 function getUserRole(senderJid, rawMsg = null) {
-  const admins = (botConfig.adminNumbers || []).map(extractDigits);
-  const adminLids = (botConfig.adminLids || []).map((x) => String(x || "").trim());
+  adminConfig = loadAdminConfig();
+  const admins = (adminConfig.adminNumbers || []).map(extractDigits).filter(Boolean);
+  const adminLids = (adminConfig.adminLids || []).map((x) => String(x || "").trim()).filter(Boolean);
 
   const senderDigits = extractDigits(senderJid);
   const participantDigits = extractDigits(rawMsg?.key?.participant || "");
@@ -572,15 +669,15 @@ function getUserRole(senderJid, rawMsg = null) {
     ? extractDigits(rawMsg?.key?.remoteJid || "")
     : "";
 
-  const matchedNumber = [
+  const candidateDigits = [
     senderDigits,
     participantDigits,
     participantAltDigits,
     remoteAltDigits,
     remoteDigits
-  ].some((d) => d && admins.includes(d));
+  ].filter(Boolean);
 
-  if (matchedNumber) return 2;
+  if (candidateDigits.some((d) => admins.includes(d))) return 2;
 
   const rawIds = [
     String(senderJid || "").trim(),
@@ -588,8 +685,9 @@ function getUserRole(senderJid, rawMsg = null) {
     String(rawMsg?.key?.participantAlt || "").trim()
   ].filter(Boolean);
 
-  const matchedLid = rawIds.some((id) => adminLids.includes(id));
-  if (matchedLid) return 2;
+  if (rawIds.some((id) => adminLids.includes(id))) return 2;
+
+  if (isTemporaryAdmin(candidateDigits)) return 2;
 
   return 0;
 }
@@ -644,6 +742,9 @@ async function startBot() {
         if (!rawMsg?.message) continue;
         if (rawMsg.key?.fromMe) continue;
 
+        const messageID = String(rawMsg.key?.id || "").trim();
+        if (messageID && markMessageProcessed(messageID)) continue;
+
         const remoteJid = normalizeJid(rawMsg.key?.remoteJid || "");
         if (!remoteJid || remoteJid === "status@broadcast") continue;
 
@@ -653,11 +754,12 @@ async function startBot() {
         const body = getMessageText(rawMsg);
         const mentions = getMentionsMap(rawMsg);
         const messageReply = getReplyContext(rawMsg);
-        const messageID = rawMsg.key?.id || String(Date.now());
 
         if (rawMsg.pushName) {
           await usersData.setName(senderID, rawMsg.pushName);
         }
+
+        let handledByChat = false;
 
         const event = {
           type: messageReply ? "message_reply" : "message",
@@ -675,9 +777,11 @@ async function startBot() {
 
         const message = {
           async reply(payload, cb) {
+            handledByChat = true;
             return api.sendMessage(payload, remoteJid, rawMsg, cb);
           },
           async send(payload, cb) {
+            handledByChat = true;
             return api.sendMessage(payload, remoteJid, cb);
           }
         };
@@ -719,9 +823,17 @@ async function startBot() {
 
         for (const [cmdName, cmdMod] of commands.entries()) {
           if (typeof cmdMod.onChat === "function") {
+            const reqRole = Number(cmdMod.config?.role || 0);
+            if (adminConfig.strictPermission && role < reqRole) {
+              continue;
+            }
             ctx.commandName = cmdName;
             await cmdMod.onChat(ctx);
           }
+        }
+
+        if (handledByChat) {
+          continue;
         }
 
         const trimmed = String(body || "").trim();
@@ -739,7 +851,8 @@ async function startBot() {
           if (resolvedName) {
             const cmdMod = commands.get(resolvedName);
             if (cmdMod && typeof cmdMod.onStart === "function") {
-              if (role < (cmdMod.config?.role || 0)) {
+              const reqRole = Number(cmdMod.config?.role || 0);
+              if (role < reqRole) {
                 await message.reply("❌ এই কমান্ড ব্যবহারের অনুমতি আপনার নেই।");
               } else {
                 ctx.commandName = resolvedName;
