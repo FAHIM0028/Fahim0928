@@ -1,3 +1,4 @@
+// Siyamvirus - Siyam-wp67 WhatsApp Bot Core
 const {
   default: makeWASocket,
   useMultiFileAuthState,
@@ -20,18 +21,22 @@ function loadCommands(dirPath) {
     if (entry.isDirectory()) {
       loadCommands(fullPath);
     } else if (entry.isFile() && entry.name.endsWith(".js")) {
-      delete require.cache[require.resolve(fullPath)];
-      const cmd = require(fullPath);
-      const name =
-        cmd?.config?.name ||
-        cmd?.name ||
-        entry.name.replace(/\.js$/i, "").toLowerCase();
-      if (name && typeof cmd === "function") {
-        commands.set(name.toLowerCase(), cmd);
-      } else if (name && typeof cmd?.run === "function") {
-        commands.set(name.toLowerCase(), cmd.run);
-      } else if (name && typeof cmd?.onStart === "function") {
-        commands.set(name.toLowerCase(), cmd.onStart);
+      try {
+        delete require.cache[require.resolve(fullPath)];
+        const cmd = require(fullPath);
+        const name =
+          cmd?.config?.name ||
+          cmd?.name ||
+          entry.name.replace(/\.js$/i, "").toLowerCase();
+        if (name && typeof cmd === "function") {
+          commands.set(name.toLowerCase(), cmd);
+        } else if (name && typeof cmd?.run === "function") {
+          commands.set(name.toLowerCase(), cmd.run);
+        } else if (name && typeof cmd?.onStart === "function") {
+          commands.set(name.toLowerCase(), cmd.onStart);
+        }
+      } catch (e) {
+        console.log(`Failed to load ${entry.name} (${OWNER}): ${e.message}`);
       }
     }
   }
@@ -69,8 +74,10 @@ function buildEvent(msg, body, args, senderID, threadID) {
 }
 
 async function boot() {
+  commands.clear();
   loadCommands(path.join(__dirname, "cmds"));
   loadCommands(path.join(__dirname, "scripts", "cmds"));
+  loadCommands(path.join(__dirname, "script", "cmd", "event"));
 
   const { state, saveCreds } = await useMultiFileAuthState("./auth_info");
   const sock = makeWASocket({
