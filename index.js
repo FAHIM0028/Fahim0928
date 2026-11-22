@@ -769,10 +769,13 @@ async function buildBaileysContent(payload, mentionsMap = {}) {
         const buf = await resolveAttachmentBuffer(item);
         if (buf && buf.length > 0) {
           if (payload.isAudio === true || payload.type === "audio" || isAudioHint(item)) {
+            const isOgg = String(typeof item === "string" ? item : item?.path || "")
+              .toLowerCase()
+              .endsWith(".ogg");
             return {
               audio: buf,
-              mimetype: "audio/mpeg",
-              ptt: payload.ptt === true,
+              mimetype: isOgg ? "audio/ogg; codecs=opus" : "audio/mpeg",
+              ptt: isOgg || payload.ptt === true,
               ...(allMentions.length ? { mentions: allMentions } : {})
             };
           }
@@ -836,19 +839,36 @@ function createApiWrapper(sock) {
         cb = maybeCb;
       }
 
-      if (payload && typeof payload === "object" && payload.attachment) {
-        const list = Array.isArray(payload.attachment) ? payload.attachment : [payload.attachment];
-        const hasAudio = list.some(
-          (item) => payload.isAudio === true || payload.type === "audio" || isAudioHint(item)
-        );
-        if (hasAudio && payload.body && String(payload.body).trim()) {
+      const content = await buildBaileysContent(payload);
+
+      if (content && content.audio) {
+        let sentAudio = null;
+        try {
+          sentAudio = await sock.sendMessage(targetJid, content);
+        } catch (audioErr) {
+          console.error("[AUDIO_SEND_FAILED]:", audioErr.message);
           try {
-            await sock.sendMessage(targetJid, { text: String(payload.body) });
-          } catch (_) {}
+            sentAudio = await sock.sendMessage(targetJid, {
+              document: content.audio,
+              mimetype: "audio/mpeg",
+              fileName: "voice.mp3"
+            });
+          } catch (docErr) {
+            console.error("[AUDIO_DOC_FALLBACK_FAILED]:", docErr.message);
+          }
+        }
+        if (sentAudio) {
+          trackBotSentMessage(sentAudio);
+          const info = { messageID: sentAudio?.key?.id || String(Date.now()), key: sentAudio?.key };
+          if (cb) {
+            try {
+              cb(null, info);
+            } catch (e) {}
+          }
+          return info;
         }
       }
 
-      const content = await buildBaileysContent(payload);
       const sent = await sock.sendMessage(targetJid, content, quotedMsg ? { quoted: quotedMsg } : undefined);
       trackBotSentMessage(sent);
       const info = { messageID: sent?.key?.id || String(Date.now()), key: sent?.key };
