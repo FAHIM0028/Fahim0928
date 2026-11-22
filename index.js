@@ -48,7 +48,16 @@ const SAVED_COMMANDS = [
   "admin",
   "setadmin",
   "auto",
-  "help"
+  "help",
+  "npx-banjara",
+  "npx-prem",
+  "npx1",
+  "npx110",
+  "npx21",
+  "npx3",
+  "npx4umma",
+  "npx5",
+  "npx8-sad"
 ];
 
 const ROOT_DIR = process.cwd();
@@ -434,180 +443,6 @@ function loadCommands() {
   }
 }
 
-function isLikelyHtmlBuffer(buf) {
-  if (!Buffer.isBuffer(buf) || buf.length === 0) return true;
-  const sample = buf.slice(0, 512).toString("utf8").toLowerCase().trim();
-  return (
-    sample.startsWith("<!doctype html") ||
-    sample.startsWith("<html") ||
-    sample.includes("<head>") ||
-    sample.includes("<body>") ||
-    sample.includes("google drive - virus scan warning")
-  );
-}
-
-function extractDriveId(url = "") {
-  const m1 = String(url).match(/[?&]id=([a-zA-Z0-9_-]+)/);
-  if (m1) return m1[1];
-  const m2 = String(url).match(/\/d\/([a-zA-Z0-9_-]+)/);
-  if (m2) return m2[1];
-  return "";
-}
-
-async function fetchValidVideoBuffer(url, cacheKeyName = "welcome_vid") {
-  if (!url) return null;
-  const cachedPath = path.join(CACHE_DIR, `${cacheKeyName}.mp4`);
-
-  try {
-    if (fs.existsSync(cachedPath)) {
-      const existingBuf = fs.readFileSync(cachedPath);
-      if (existingBuf.length > 10000 && !isLikelyHtmlBuffer(existingBuf)) {
-        return existingBuf;
-      }
-      fs.unlinkSync(cachedPath);
-    }
-  } catch (_) {}
-
-  const driveId = extractDriveId(url);
-  const candidateUrls = driveId
-    ? [
-        `https://drive.google.com/uc?export=download&confirm=t&id=${driveId}`,
-        `https://drive.usercontent.google.com/download?id=${driveId}&export=download&confirm=t`,
-        url
-      ]
-    : [url];
-
-  for (const targetUrl of candidateUrls) {
-    try {
-      const res = await axios.get(targetUrl, {
-        responseType: "arraybuffer",
-        timeout: 25000,
-        maxRedirects: 8,
-        headers: {
-          "User-Agent":
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
-        }
-      });
-      const buf = Buffer.from(res.data);
-      if (buf.length > 10000 && !isLikelyHtmlBuffer(buf)) {
-        try {
-          fs.writeFileSync(cachedPath, buf);
-        } catch (_) {}
-        return buf;
-      }
-    } catch (err) {
-      console.error("[VIDEO_FETCH_ERROR]:", err.message);
-    }
-  }
-
-  return null;
-}
-
-async function handleDefaultWelcome({ threadsData, event, api }) {
-  if (event?.logMessageType !== "log:subscribe") return;
-  const { threadID } = event;
-  const added = event.logMessageData?.addedParticipants || [];
-  if (!Array.isArray(added) || added.length === 0) return;
-
-  const botId = typeof api.getCurrentUserID === "function" ? api.getCurrentUserID() : "";
-  const botDigits = extractDigits(botId);
-
-  const isBotAdded =
-    botDigits &&
-    added.some((p) => {
-      const pDigits = extractDigits(p.userFbId || p.id || "");
-      return pDigits && pDigits === botDigits;
-    });
-
-  if (isBotAdded) {
-    const botMsg =
-      "‎𝘽𝙊𝙏 𝘾𝙊𝙉𝙉𝙀𝘾𝙏𝙀𝘿 𝙎𝙐𝙘𝙎𝙀𝙎𝙎𝙁𝙐𝙇𝙇🏴‍☠️📌\n\n𝗟𝗢𝗔𝗗𝗜𝗡𝗚 . . . ...👾🔥😈 /// 𝗔͟𝗖͟͠𝗧𝗜͟͠𝗩𝗘𝗗📨💀⚡▓▓▓▓▓░░░░░ 99% .......\n  ╭────────────◊\n\n🧸—͟͞͞★চলে এসেছি ⚡🧸 তোমাদের মাঝে 👀📌🕸️\nকেমন আছো প্রিয় 🏴‍☠️☄️\n\n—͟͞͞★𝘼𝘾𝙎 𝙒𝙊𝙍𝙇𝘿👀🌪️—͟͞͞★যেকোনোপ্রয়োজনে আমার  সিয়াম ভাইকে নক দিতে পারেন ধন্যবাদ ❤️‍🩹 ⚡ ⚠️\n\n\n📌👀🕸️╰─────────◊";
-    const vidBuf = await fetchValidVideoBuffer(
-      "https://drive.google.com/uc?id=1rBczX9su4fDd1jtaT6_YyocwwFqzk6WF",
-      "welcome_bot_add"
-    );
-    await api.sendMessage(
-      vidBuf ? { body: botMsg, attachment: vidBuf, isVideo: true } : botMsg,
-      threadID
-    );
-    return;
-  }
-
-  if (!global.temp.welcomeEvent[threadID]) {
-    global.temp.welcomeEvent[threadID] = {
-      joinTimeout: null,
-      dataAddedParticipants: []
-    };
-  }
-
-  global.temp.welcomeEvent[threadID].dataAddedParticipants.push(...added);
-  clearTimeout(global.temp.welcomeEvent[threadID].joinTimeout);
-
-  global.temp.welcomeEvent[threadID].joinTimeout = setTimeout(async () => {
-    try {
-      const threadInfo =
-        threadsData && typeof threadsData.get === "function"
-          ? await threadsData.get(threadID)
-          : {};
-      if (threadInfo?.settings?.sendWelcomeMessage === false) return;
-
-      const newUsers = global.temp.welcomeEvent[threadID]?.dataAddedParticipants || [];
-      const names = [];
-      const mentions = [];
-
-      for (const u of newUsers) {
-        const rawJid = String(u.userFbId || u.id || "").trim();
-        const digits = extractDigits(rawJid);
-        const savedName = digits ? await usersData.getName(digits) : "";
-        const displayName =
-          u.fullName ||
-          (savedName && savedName !== digits ? savedName : "") ||
-          digits ||
-          "Member";
-
-        if (rawJid) {
-          names.push(displayName);
-          mentions.push({ tag: displayName, id: rawJid });
-        }
-      }
-
-      if (names.length === 0) return;
-
-      const boxName =
-        threadInfo?.threadName ||
-        threadInfo?.name ||
-        (await api.getThreadInfo(threadID))?.threadName ||
-        "Group";
-      const multi = names.length > 1;
-
-      let welcomeMsg =
-        threadInfo?.data?.welcomeMessage ||
-        `🫧🫧👀 প্রিয় 🫵💗👀\n╭•┄┅════❁🌺❁════┅┄•╮ {userName} \n\n\n╰•┄┅════❁🌺❁════┅┄•╯\nআসসালামুয়ালাইকুম 💚👑\n\nআপনাকে স্বাগতম 🏴‍☠️☄️\n {multiple} আমাদের {boxName} গ্রুপে 💢👑🌪️\n\n👑গ্রুপে সবার সাথে মিলেমিশে☄️ থাকবেন এবং যে কোন প্রয়োজনে আমার বস সিয়াম ভাই কে নক করতে পারেন 💖⚡💢\n\n\n\n𝘽𝙊𝙏 𝘾𝙍𝙀𝘼𝙏𝙊𝙍 : 𝘾𝙀𝙊⚠️🏴‍☠️ 𝙎𝙄𝙔𝘼𝙈 👀⚠️👑`;
-
-      welcomeMsg = welcomeMsg
-        .replace(/\{userName\}/g, names.join(", "))
-        .replace(/\{boxName\}|\{threadName\}/g, boxName)
-        .replace(/\{multiple\}/g, multi ? "আপনারা" : "আপনি");
-
-      const vidBuf = await fetchValidVideoBuffer(
-        "https://drive.google.com/uc?id=1XX4YGkqIpgocvMOEz_CbHI5XFvDSptVW",
-        "welcome_member_add"
-      );
-
-      await api.sendMessage(
-        vidBuf
-          ? { body: welcomeMsg, attachment: vidBuf, isVideo: true, mentions }
-          : { body: welcomeMsg, mentions },
-        threadID
-      );
-    } catch (err) {
-      console.error("[WELCOME_SEND_ERROR]:", err.message);
-    } finally {
-      delete global.temp.welcomeEvent[threadID];
-    }
-  }, 1500);
-}
-
 function getMessageText(msg) {
   const m = msg?.message;
   if (!m) return "";
@@ -717,6 +552,21 @@ function isVideoBuffer(buf) {
   return false;
 }
 
+function isAudioHint(item = "") {
+  const s =
+    typeof item === "string"
+      ? item.toLowerCase()
+      : String(item?.path || "").toLowerCase();
+  return (
+    s.endsWith(".mp3") ||
+    s.endsWith(".ogg") ||
+    s.endsWith(".m4a") ||
+    s.endsWith(".wav") ||
+    s.endsWith(".aac") ||
+    s.endsWith(".opus")
+  );
+}
+
 async function buildBaileysContent(payload, mentionsMap = {}) {
   const mentionedJid = Object.keys(mentionsMap).map(normalizeJid).filter(Boolean);
 
@@ -746,6 +596,15 @@ async function buildBaileysContent(payload, mentionsMap = {}) {
       for (const item of list) {
         const buf = await resolveAttachmentBuffer(item);
         if (buf) {
+          if (payload.isAudio === true || payload.type === "audio" || isAudioHint(item)) {
+            return {
+              audio: buf,
+              mimetype: "audio/mpeg",
+              ptt: payload.ptt !== false,
+              ...(allMentions.length ? { mentions: allMentions } : {})
+            };
+          }
+
           const itemStr = typeof item === "string" ? item.toLowerCase() : "";
           const pathStr = typeof item?.path === "string" ? item.path.toLowerCase() : "";
           const isVideo =
@@ -803,6 +662,18 @@ function createApiWrapper(sock) {
         if (typeof maybeCb === "function") cb = maybeCb;
       } else if (typeof maybeCb === "function") {
         cb = maybeCb;
+      }
+
+      if (payload && typeof payload === "object" && payload.attachment) {
+        const list = Array.isArray(payload.attachment) ? payload.attachment : [payload.attachment];
+        const hasAudio = list.some(
+          (item) => payload.isAudio === true || payload.type === "audio" || isAudioHint(item)
+        );
+        if (hasAudio && payload.body && String(payload.body).trim()) {
+          try {
+            await sock.sendMessage(targetJid, { text: String(payload.body) });
+          } catch (_) {}
+        }
       }
 
       const content = await buildBaileysContent(payload);
@@ -1053,216 +924,6 @@ async function startBot() {
       console.log(`[DISCONNECTED] Code: ${statusCode}. Reconnecting: ${shouldReconnect}`);
       if (shouldReconnect) {
         setTimeout(() => startBot(), 3000);
-      }
-    }
-  });
-
-  sock.ev.on("group-participants.update", async (update) => {
-    try {
-      const threadID = String(update?.id || "").trim();
-      if (!threadID || !threadID.endsWith("@g.us")) return;
-      if (update?.action !== "add") return;
-
-      const participants = Array.isArray(update.participants) ? update.participants : [];
-      if (!participants.length) return;
-
-      let threadName = dbState.threads[threadID]?.name || threadID;
-      try {
-        const meta = await sock.groupMetadata(threadID);
-        if (meta?.subject) {
-          threadName = meta.subject;
-          await threadsData.set(threadID, {
-            ...(dbState.threads[threadID] || {}),
-            name: threadName,
-            isGroup: true
-          });
-        }
-      } catch (_) {}
-
-      const addedParticipants = [];
-      for (const p of participants) {
-        const rawEntry =
-          typeof p === "string"
-            ? p
-            : p?.id || p?.jid || p?.lid || p?.phoneNumber || "";
-        const cleanRaw = String(rawEntry || "").trim();
-        const digits = extractDigits(cleanRaw);
-        const savedName = digits ? await usersData.getName(digits) : "";
-        const fullName =
-          p?.name ||
-          p?.notify ||
-          (savedName && savedName !== digits ? savedName : "") ||
-          digits ||
-          "Member";
-
-        addedParticipants.push({
-          userFbId: cleanRaw || normalizeJid(digits),
-          fullName
-        });
-      }
-
-      const event = {
-        type: "event",
-        logMessageType: "log:subscribe",
-        threadID,
-        threadName,
-        senderID: String(update.author || "").trim(),
-        logMessageData: {
-          addedParticipants
-        }
-      };
-
-      const message = {
-        async reply(payload, cb) {
-          return api.sendMessage(payload, threadID, cb);
-        },
-        async send(payload, cb) {
-          return api.sendMessage(payload, threadID, cb);
-        }
-      };
-
-      let ranExternalWelcome = false;
-      for (const [, evMod] of eventsMap.entries()) {
-        if (String(evMod?.config?.name || "").toLowerCase() === "welcome") {
-          ranExternalWelcome = true;
-          const ctx = {
-            api,
-            sock,
-            event,
-            message,
-            threadsData,
-            usersData,
-            getLang(key) {
-              return evMod?.langs?.en?.[key] ?? key;
-            }
-          };
-          if (typeof evMod.onEvent === "function") {
-            await evMod.onEvent(ctx);
-          } else if (typeof evMod.onStart === "function") {
-            await evMod.onStart(ctx);
-          }
-        }
-      }
-
-      if (!ranExternalWelcome) {
-        await handleDefaultWelcome({ threadsData, event, api });
-      }
-    } catch (err) {
-      console.error("[GROUP_PARTICIPANTS_ERROR]:", err.message);
-    }
-  });
-
-  async function handleAngryReactionDelete(reactionItem) {
-    const targetKey = reactionItem?.key;
-    const emoji = String(reactionItem?.reaction?.text || "").trim();
-    if (!targetKey || !targetKey.id) return false;
-    if (emoji !== "😡") return false;
-
-    const remoteJid = String(targetKey.remoteJid || "").trim();
-    if (!remoteJid) return false;
-
-    const isBotMessage = Boolean(targetKey.fromMe) || botSentMsgIds.has(String(targetKey.id));
-    if (!isBotMessage) return false;
-
-    const dedupKey = `${targetKey.id}_angry_del`;
-    if (markMessageProcessed(dedupKey)) return true;
-
-    return api.deleteMessage({
-      remoteJid,
-      id: targetKey.id,
-      fromMe: isBotMessage,
-      participant: targetKey.participant
-    });
-  }
-
-  sock.ev.on("messages.reaction", async (reactions) => {
-    if (!Array.isArray(reactions)) return;
-    for (const r of reactions) {
-      try {
-        await handleAngryReactionDelete(r);
-      } catch (err) {
-        console.error("[REACTION_DEL_ERROR]:", err.message);
-      }
-    }
-  });
-
-  sock.ev.on("messages.update", async (updates) => {
-    if (!Array.isArray(updates)) return;
-
-    for (const upd of updates) {
-      try {
-        const key = upd?.key;
-        const updateData = upd?.update;
-        if (!key || !updateData) continue;
-
-        if (Array.isArray(updateData.reactions)) {
-          for (const rx of updateData.reactions) {
-            await handleAngryReactionDelete({ key, reaction: rx });
-          }
-        }
-
-        const remoteJid = String(key.remoteJid || "").trim();
-        if (!remoteJid || remoteJid === "status@broadcast") continue;
-
-        const protocolMsg = updateData.message?.protocolMessage;
-        const isRevoke =
-          protocolMsg?.type === 0 ||
-          protocolMsg?.type === "REVOKE" ||
-          Boolean(protocolMsg?.key?.id) ||
-          updateData.message === null;
-
-        if (!isRevoke) continue;
-
-        const targetMessageID = String(protocolMsg?.key?.id || key.id || "").trim();
-        const senderRaw = remoteJid.endsWith("@g.us")
-          ? key.participant || protocolMsg?.key?.participant || ""
-          : remoteJid;
-        const senderID = String(senderRaw || "").trim();
-
-        const event = {
-          type: "message_unsend",
-          threadID: remoteJid,
-          senderID,
-          messageID: targetMessageID,
-          targetMessageID,
-          body: "",
-          key,
-          isGroup: remoteJid.endsWith("@g.us")
-        };
-
-        const message = {
-          async reply(payload, cb) {
-            return api.sendMessage(payload, remoteJid, cb);
-          },
-          async send(payload, cb) {
-            return api.sendMessage(payload, remoteJid, cb);
-          }
-        };
-
-        const role = getUserRole(senderID, { key });
-        const prefix = global.utils.getPrefix(remoteJid);
-
-        const ctx = {
-          api,
-          sock,
-          event,
-          message,
-          args: [],
-          role,
-          prefix,
-          commandName: "",
-          usersData,
-          threadsData
-        };
-
-        for (const [cmdName, cmdMod] of commands.entries()) {
-          if (typeof cmdMod.onEvent === "function") {
-            ctx.commandName = cmdName;
-            await cmdMod.onEvent(ctx);
-          }
-        }
-      } catch (err) {
-        console.error("[MSG_UPDATE_ERROR]:", err.message);
       }
     }
   });
