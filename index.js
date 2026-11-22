@@ -29,6 +29,22 @@ const _cLock = Object.freeze({
   }
 });
 
+const SAVED_COMMANDS = [
+  "4k",
+  "ibna",
+  "monitor",
+  "prefix",
+  "o",
+  "pp",
+  "pending",
+  "propose",
+  "os",
+  "siyam",
+  "sk",
+  "virus",
+  "up"
+];
+
 const ROOT_DIR = process.cwd();
 const AUTH_DIR = path.join(ROOT_DIR, "auth_info_baileys");
 const CMDS_DIR = path.join(ROOT_DIR, "commands");
@@ -44,14 +60,19 @@ const DEFAULT_CONFIG = {
   prefix: "/",
   PREFIX: "/",
   adminNumbers: ["8801940984562"],
-  botName: "Siyamvirus Bot"
+  botName: "Siyamvirus Bot",
+  trackedCommands: SAVED_COMMANDS
 };
 
 let botConfig = { ...DEFAULT_CONFIG };
 if (fs.existsSync(CONFIG_FILE)) {
   try {
     const loaded = fs.readJsonSync(CONFIG_FILE, { throws: false }) || {};
-    botConfig = { ...DEFAULT_CONFIG, ...loaded };
+    botConfig = {
+      ...DEFAULT_CONFIG,
+      ...loaded,
+      trackedCommands: SAVED_COMMANDS
+    };
   } catch (e) {}
 } else {
   fs.writeJsonSync(CONFIG_FILE, botConfig, { spaces: 2 });
@@ -176,7 +197,8 @@ global.GoatBot = {
 };
 
 global.client = {
-  dirConfig: CONFIG_FILE
+  dirConfig: CONFIG_FILE,
+  savedCommands: SAVED_COMMANDS
 };
 
 global.utils = {
