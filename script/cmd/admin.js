@@ -5,10 +5,8 @@ const path = require("path");
 
 const ROOT_DIR = process.cwd();
 const CACHE_DIR = path.join(ROOT_DIR, "cache");
-const TEMP_ADMINS_FILE = path.join(CACHE_DIR, "temp_admins.json");
-const CONFIG_FILE = path.join(ROOT_DIR, "config.json");
-
-const TWELVE_HOURS_MS = 12 * 60 * 60 * 1000;
+const ADMIN_CONFIG_FILE = path.join(CACHE_DIR, "admin_config.json");
+const CONFIG_JSON_FILE = path.join(ROOT_DIR, "config.json");
 
 fs.ensureDirSync(CACHE_DIR);
 
@@ -16,253 +14,194 @@ function extractDigits(val = "") {
   return String(val || "").split("@")[0].split(":")[0].replace(/\D/g, "");
 }
 
-function loadTempAdmins() {
+function getDefaultAdminConfig() {
+  return {
+    strictPermission: true,
+    ownerNumbers: ["8801940984562", "01940984562"],
+    adminNumbers: ["8801940984562", "01940984562"],
+    adminLids: []
+  };
+}
+
+function readAdminConfig() {
+  const base = getDefaultAdminConfig();
   try {
-    if (!fs.existsSync(TEMP_ADMINS_FILE)) return {};
-    const data = fs.readJsonSync(TEMP_ADMINS_FILE, { throws: false });
-    return data && typeof data === "object" ? data : {};
-  } catch (e) {
-    return {};
+    if (fs.existsSync(ADMIN_CONFIG_FILE)) {
+      const loaded = fs.readJsonSync(ADMIN_CONFIG_FILE, { throws: false }) || {};
+      return {
+        ...base,
+        ...loaded,
+        strictPermission: loaded.strictPermission !== false,
+        ownerNumbers: Array.from(
+          new Set([...(base.ownerNumbers || []), ...(loaded.ownerNumbers || [])])
+        ),
+        adminNumbers: Array.from(
+          new Set([...(base.adminNumbers || []), ...(loaded.adminNumbers || [])])
+        ),
+        adminLids: Array.from(
+          new Set([...(base.adminLids || []), ...(loaded.adminLids || [])])
+        )
+      };
+    }
+  } catch (e) {}
+  return base;
+}
+
+function writeAdminConfig(cfg) {
+  try {
+    fs.writeJsonSync(ADMIN_CONFIG_FILE, cfg, { spaces: 2 });
+  } catch (e) {}
+
+  try {
+    if (fs.existsSync(CONFIG_JSON_FILE)) {
+      const mainCfg = fs.readJsonSync(CONFIG_JSON_FILE, { throws: false }) || {};
+      mainCfg.adminNumbers = cfg.adminNumbers;
+      mainCfg.adminLids = cfg.adminLids;
+      fs.writeJsonSync(CONFIG_JSON_FILE, mainCfg, { spaces: 2 });
+    }
+  } catch (e) {}
+
+  if (global.GoatBot) {
+    global.GoatBot.adminConfig = cfg;
+    if (global.GoatBot.config) {
+      global.GoatBot.config.adminNumbers = cfg.adminNumbers;
+      global.GoatBot.config.adminLids = cfg.adminLids;
+    }
   }
 }
 
-function saveTempAdmins(data) {
-  try {
-    fs.writeJsonSync(TEMP_ADMINS_FILE, data, { spaces: 2 });
-  } catch (e) {}
-}
+function collectTargets(event, args) {
+  const targets = [];
 
-function cleanupExpiredTempAdmins() {
-  const now = Date.now();
-  const tempAdmins = loadTempAdmins();
-  let changed = false;
+  const ctxInfo =
+    event?.message?.extendedTextMessage?.contextInfo ||
+    event?.message?.imageMessage?.contextInfo ||
+    event?.message?.videoMessage?.contextInfo ||
+    {};
 
-  for (const [digits, info] of Object.entries(tempAdmins)) {
-    if (!info || !info.expiresAt || now >= Number(info.expiresAt)) {
-      delete tempAdmins[digits];
-      changed = true;
+  const mentionedList = Array.isArray(ctxInfo.mentionedJid)
+    ? ctxInfo.mentionedJid
+    : Object.keys(event?.mentions || {});
+
+  for (const m of mentionedList) {
+    const raw = String(m || "").trim();
+    if (raw) targets.push(raw);
+  }
+
+  if (!targets.length && event?.messageReply?.senderID) {
+    targets.push(String(event.messageReply.senderID).trim());
+  }
+
+  for (const arg of args.slice(1)) {
+    const cleaned = String(arg || "").trim();
+    if (!cleaned || cleaned.startsWith("@")) continue;
+    const digits = extractDigits(cleaned);
+    if (digits.length >= 6) {
+      targets.push(digits);
+    } else if (cleaned.includes("@lid")) {
+      targets.push(cleaned);
     }
   }
 
-  if (changed) {
-    saveTempAdmins(tempAdmins);
-  }
-  return tempAdmins;
+  return [...new Set(targets)];
 }
 
-function getPermanentAdmins() {
-  const fromConfig = Array.isArray(global.GoatBot?.config?.adminNumbers)
-    ? global.GoatBot.config.adminNumbers
-    : ["8801940984562"];
-  return [...new Set(fromConfig.map(extractDigits).filter(Boolean))];
-}
+async function handleAdminCommand({ event, message, args }) {
+  const action = String(args[0] || "").toLowerCase().trim();
+  const cfg = readAdminConfig();
 
-function savePermanentAdmins(list) {
-  const unique = [...new Set(list.map(extractDigits).filter(Boolean))];
-  if (global.GoatBot?.config) {
-    global.GoatBot.config.adminNumbers = unique;
+  if (!action || action === "list") {
+    return message.reply(
+      `👑 *ADMIN LIST*\n\n` +
+        `• *Numbers:* ${cfg.adminNumbers.join(", ") || "None"}\n` +
+        `• *LIDs:* ${cfg.adminLids.length ? cfg.adminLids.join(", ") : "None"}`
+    );
   }
-  try {
-    const cur = fs.existsSync(CONFIG_FILE)
-      ? fs.readJsonSync(CONFIG_FILE, { throws: false }) || {}
-      : {};
-    cur.adminNumbers = unique;
-    fs.writeJsonSync(CONFIG_FILE, cur, { spaces: 2 });
-  } catch (e) {}
-}
 
-function formatRemainingTime(expiresAt) {
-  const diff = Math.max(0, Number(expiresAt || 0) - Date.now());
-  const totalMinutes = Math.floor(diff / 60000);
-  const hours = Math.floor(totalMinutes / 60);
-  const minutes = totalMinutes % 60;
-  if (hours <= 0) return `${minutes} মিনিট বাকি`;
-  return `${hours} ঘণ্টা ${minutes} মিনিট বাকি`;
-}
+  if (action === "add") {
+    const targets = collectTargets(event, args);
+    if (!targets.length) {
+      return message.reply("❌ যে আইডিকে অ্যাডমিন করবেন তাকে `@mention` করুন বা নম্বর দিন।\nউদাহরণ: `admin add @user`");
+    }
 
-function getTargetDigits(event, args, startIndex = 1) {
-  const mentionKeys = Object.keys(event?.mentions || {});
-  if (mentionKeys.length > 0) {
-    return extractDigits(mentionKeys[0]);
+    const addedLabels = [];
+    for (const rawId of targets) {
+      if (rawId.includes("@lid")) {
+        if (!cfg.adminLids.includes(rawId)) {
+          cfg.adminLids.push(rawId);
+        }
+        addedLabels.push(rawId);
+      }
+      const digits = extractDigits(rawId);
+      if (digits && digits.length >= 6) {
+        if (!cfg.adminNumbers.includes(digits)) {
+          cfg.adminNumbers.push(digits);
+        }
+        addedLabels.push(digits);
+      }
+    }
+
+    writeAdminConfig(cfg);
+    return message.reply(
+      `✅ *NEW ADMIN ADDED!*\n\n` +
+        `• *Added:* ${[...new Set(addedLabels)].join(", ")}\n` +
+        `• *Total Numbers:* ${cfg.adminNumbers.length}\n` +
+        `• *Total LIDs:* ${cfg.adminLids.length}`
+    );
   }
-  if (event?.messageReply?.senderID) {
-    return extractDigits(event.messageReply.senderID);
+
+  if (action === "remove" || action === "del") {
+    const targets = collectTargets(event, args);
+    if (!targets.length) {
+      return message.reply("❌ যাকে রিমুভ করবেন তাকে `@mention` করুন বা নম্বর দিন।");
+    }
+
+    const removeDigits = new Set(targets.map(extractDigits).filter(Boolean));
+    const removeLids = new Set(targets.filter((x) => x.includes("@lid")));
+
+    cfg.adminNumbers = cfg.adminNumbers.filter((n) => !removeDigits.has(extractDigits(n)));
+    cfg.adminLids = cfg.adminLids.filter((l) => !removeLids.has(l));
+
+    writeAdminConfig(cfg);
+    return message.reply(`🗑️ *ADMIN REMOVED!*\n• *Removed:* ${targets.join(", ")}`);
   }
-  for (let i = startIndex; i < args.length; i++) {
-    const d = extractDigits(args[i]);
-    if (d.length >= 6) return d;
-  }
-  return "";
+
+  return message.reply("ব্যবহার: `admin add @mention` | `admin remove @mention` | `admin list`");
 }
 
 module.exports = {
   config: {
     name: "admin",
-    aliases: ["adm", "mod"],
+    aliases: ["addadmin", "rmadmin"],
     version: "1.0.0",
     role: 2,
     author: "Siyamvirus",
     credit: "Siyamvirus",
-    description: "Add 12h temporary admin, remove admin, and list all admins",
+    description: "Add or remove bot admins using mention, number, or LID",
     category: "admin",
     noPrefix: true
   },
 
-  onStart: async function ({ api, event, message, args, role, usersData }) {
+  onStart: async function (ctx) {
+    return handleAdminCommand(ctx);
+  },
+
+  onChat: async function ({ event, message, args, role }) {
+    const rawBody = String(event?.body || "").trim();
+    const withoutSlash = rawBody.startsWith("/") ? rawBody.slice(1).trim() : rawBody;
+    const parts = withoutSlash.split(/\s+/).filter(Boolean);
+    if (!parts.length || parts[0].toLowerCase() !== "admin") return false;
+
     if (role < 2) {
-      return message.reply("❌ শুধুমাত্র বট অ্যাডমিন এই কমান্ড ব্যবহার করতে পারবেন।");
+      await message.reply("❌ এই কমান্ড ব্যবহারের অনুমতি আপনার নেই।");
+      return true;
     }
 
-    const subCmd = String(args[0] || "").toLowerCase().trim();
-    const permAdmins = getPermanentAdmins();
-    const tempAdmins = cleanupExpiredTempAdmins();
-
-    if (!subCmd) {
-      return message.reply(
-        "⚙️ *Admin কমান্ড গাইড:*\n\n" +
-          "• `admin add @mention` — ১২ ঘণ্টার জন্য অ্যাডমিন বানান\n" +
-          "• `admin remove @mention` — অ্যাডমিন লিস্ট থেকে রিমুভ করুন\n" +
-          "• `admin list` — সব অ্যাডমিনের লিস্ট দেখুন"
-      );
-    }
-
-    // 1. ADMIN ADD (12 HOURS)
-    if (subCmd === "add") {
-      const targetDigits = getTargetDigits(event, args, 1);
-      if (!targetDigits) {
-        return message.reply("⚠️ যাকে ১২ ঘণ্টার জন্য অ্যাডমিন বানাবেন তাকে মেনশন করুন।\nউদাহরণ: `admin add @user`");
-      }
-
-      if (permAdmins.includes(targetDigits)) {
-        return message.reply(`ℹ️ ইউজার (${targetDigits}) ইতিমধ্যেই পার্মানেন্ট অ্যাডমিন হিসেবে আছেন।`);
-      }
-
-      const mentionJid =
-        Object.keys(event?.mentions || {}).find((k) => extractDigits(k) === targetDigits) ||
-        `${targetDigits}@s.whatsapp.net`;
-
-      const fetchedName =
-        (await usersData?.getName?.(targetDigits)) ||
-        event?.mentions?.[mentionJid]?.replace(/^@/, "") ||
-        targetDigits;
-
-      const expiresAt = Date.now() + TWELVE_HOURS_MS;
-      tempAdmins[targetDigits] = {
-        id: targetDigits,
-        jid: mentionJid,
-        name: fetchedName,
-        addedAt: Date.now(),
-        expiresAt
-      };
-      saveTempAdmins(tempAdmins);
-
-      const tagName = `@${targetDigits}`;
-      return api.sendMessage(
-        {
-          body:
-            `╭─❖ *ADMIN ADDED (12H)* ❖─╮\n` +
-            `│\n` +
-            `│ 👤 *User:* ${tagName}\n` +
-            `│ 🔢 *ID/No:* ${targetDigits}\n` +
-            `│ ⏳ *Duration:* 12 Hours\n` +
-            `│ ✅ *Status:* Active\n` +
-            `│\n` +
-            `╰───────────────────╯`,
-          mentions: [{ id: mentionJid, tag: tagName }]
-        },
-        event.threadID,
-        event.message
-      );
-    }
-
-    // 2. ADMIN REMOVE
-    if (subCmd === "remove" || subCmd === "rm" || subCmd === "del") {
-      const targetDigits = getTargetDigits(event, args, 1);
-      if (!targetDigits) {
-        return message.reply("⚠️ কাকে অ্যাডমিন থেকে রিমুভ করবেন তাকে মেনশন করুন।\nউদাহরণ: `admin remove @user`");
-      }
-
-      const wasTemp = Boolean(tempAdmins[targetDigits]);
-      const wasPerm = permAdmins.includes(targetDigits);
-
-      if (!wasTemp && !wasPerm) {
-        return message.reply(`❌ (${targetDigits}) সিয়াম বস বর্তমানে কোন অ্যাডমিন দেখা যাচ্ছে না 🍷🚩।`);
-      }
-
-      if (wasTemp) {
-        delete tempAdmins[targetDigits];
-        saveTempAdmins(tempAdmins);
-      }
-
-      if (wasPerm) {
-        if (targetDigits === "8801940984562") {
-          return message.reply("⚠️ প্রধান ওনার নম্বর (8801940984562) রিমুভ করা যাবে না।");
-        }
-        const updatedPerm = permAdmins.filter((d) => d !== targetDigits);
-        savePermanentAdmins(updatedPerm);
-      }
-
-      const mentionJid =
-        Object.keys(event?.mentions || {}).find((k) => extractDigits(k) === targetDigits) ||
-        `${targetDigits}@s.whatsapp.net`;
-      const tagName = `@${targetDigits}`;
-
-      return api.sendMessage(
-        {
-          body:
-            `╭─❖ *ADMIN REMOVED* ❖─╮\n` +
-            `│\n` +
-            `│ 👤 *User:* ${tagName}\n` +
-            `│ 🔢 *ID/No:* ${targetDigits}\n` +
-            `│ 🗑️ *Status:* Removed\n` +
-            `│\n` +
-            `╰───────────────────╯`,
-          mentions: [{ id: mentionJid, tag: tagName }]
-        },
-        event.threadID,
-        event.message
-      );
-    }
-
-    // 3. ADMIN LIST
-    if (subCmd === "list" || subCmd === "all") {
-      const tempEntries = Object.values(tempAdmins);
-      let out = `╔══════════════════════╗\n`;
-      out += `     🛡️ *BOT ADMIN LIST* 🛡️\n`;
-      out += `╚══════════════════════╝\n\n`;
-
-      out += `👑 *Permanent Admins (${permAdmins.length}):*\n`;
-      if (permAdmins.length === 0) {
-        out += `  └NO ONE\n`;
-      } else {
-        for (let i = 0; i < permAdmins.length; i++) {
-          const d = permAdmins[i];
-          const pName = await usersData?.getName?.(d);
-          const displayLabel = pName && pName !== d ? `${pName} (${d})` : d;
-          out += `  ${i + 1}. *${displayLabel}*\n`;
-        }
-      }
-
-      out += `\n🍷🚩 * কমপিলিট স্যার (${tempEntries.length}):*\n`;
-      if (tempEntries.length === 0) {
-        out += `  └ NO ADMIN SHOW ___ বস সিয়াম🫠\n`;
-      } else {
-        for (let i = 0; i < tempEntries.length; i++) {
-          const item = tempEntries[i];
-          const tName = await usersData?.getName?.(item.id);
-          const label = tName && tName !== item.id ? `${tName} (${item.id})` : item.id;
-          out += `  ${i + 1}. *${label}*\n     └ 🕒 ${formatRemainingTime(item.expiresAt)}\n`;
-        }
-      }
-
-      out += `\n──────────────────────\n`;
-      out += `📊 *Total Admins:* ${permAdmins.length + tempEntries.length}`;
-
-      return message.reply(out);
-    }
-
-    return message.reply(
-      "❌ ভুল অপশন! ব্যবহার করুন:\n`admin add @mention`\n`admin remove @mention`\n`admin list`"
-    );
+    await handleAdminCommand({
+      event,
+      message,
+      args: parts.slice(1).length ? parts.slice(1) : args
+    });
+    return true;
   }
 };
