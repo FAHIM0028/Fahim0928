@@ -150,7 +150,7 @@ module.exports = {
     credit: "Siyamvirus",
     noPrefix: true,
     countDown: 2,
-    role: 0,
+    role: 2,
     category: "box chat",
     guide: {
       en: "Type 'ibna on' or 'ibna off' in a chat/group to toggle unsent alert."
