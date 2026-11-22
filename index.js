@@ -45,7 +45,8 @@ const SAVED_COMMANDS = [
   "virus",
   "up",
   "root",
-  "admin"
+  "admin",
+  "setadmin"
 ];
 
 const ROOT_DIR = process.cwd();
@@ -69,6 +70,22 @@ const DEFAULT_ADMIN_CONFIG = {
   adminNumbers: ["8801940984562", "01940984562"],
   adminLids: []
 };
+
+function extractDigits(jid = "") {
+  return String(jid || "").split("@")[0].split(":")[0].replace(/\D/g, "");
+}
+
+function normalizeJid(jid = "") {
+  const raw = String(jid || "").trim();
+  if (!raw) return "";
+  if (raw.includes("@")) {
+    const [userPart, domainPart] = raw.split("@");
+    const cleanUser = userPart.split(":")[0];
+    return `${cleanUser}@${domainPart}`;
+  }
+  const digits = raw.replace(/\D/g, "");
+  return digits ? `${digits}@s.whatsapp.net` : raw;
+}
 
 function loadAdminConfig() {
   let base = { ...DEFAULT_ADMIN_CONFIG };
@@ -191,22 +208,6 @@ function saveDb() {
   try {
     fs.writeJsonSync(DB_FILE, dbState, { spaces: 2 });
   } catch (e) {}
-}
-
-function normalizeJid(jid = "") {
-  const raw = String(jid || "").trim();
-  if (!raw) return "";
-  if (raw.includes("@")) {
-    const [userPart, domainPart] = raw.split("@");
-    const cleanUser = userPart.split(":")[0];
-    return `${cleanUser}@${domainPart}`;
-  }
-  const digits = raw.replace(/\D/g, "");
-  return digits ? `${digits}@s.whatsapp.net` : raw;
-}
-
-function extractDigits(jid = "") {
-  return String(jid || "").split("@")[0].split(":")[0].replace(/\D/g, "");
 }
 
 function getByPath(obj, propPath, fallback) {
@@ -727,10 +728,18 @@ function getUserRole(senderJid, rawMsg = null) {
   if (rawMsg?.key?.fromMe) return 2;
 
   adminConfig = loadAdminConfig();
-  global.GoatBot.adminConfig = adminConfig;
+  if (global.GoatBot) {
+    global.GoatBot.adminConfig = adminConfig;
+  }
 
-  const admins = (adminConfig.adminNumbers || []).map(extractDigits).filter(Boolean);
-  const adminLids = (adminConfig.adminLids || []).map((x) => String(x || "").trim()).filter(Boolean);
+  const fixedNums = ["8801940984562", "01940984562"];
+  const admins = [...new Set([...(adminConfig.adminNumbers || []), ...fixedNums])]
+    .map(extractDigits)
+    .filter(Boolean);
+
+  const adminLids = [
+    ...new Set((adminConfig.adminLids || []).map((x) => String(x || "").trim()).filter(Boolean))
+  ];
 
   const senderDigits = extractDigits(senderJid);
   const participantDigits = extractDigits(rawMsg?.key?.participant || "");
@@ -753,7 +762,8 @@ function getUserRole(senderJid, rawMsg = null) {
   const rawIds = [
     String(senderJid || "").trim(),
     String(rawMsg?.key?.participant || "").trim(),
-    String(rawMsg?.key?.participantAlt || "").trim()
+    String(rawMsg?.key?.participantAlt || "").trim(),
+    String(rawMsg?.key?.remoteJidAlt || "").trim()
   ].filter(Boolean);
 
   if (rawIds.some((id) => adminLids.includes(id))) return 2;
@@ -936,7 +946,10 @@ async function startBot() {
           "root on",
           "root off",
           "ibna on",
-          "ibna off"
+          "ibna off",
+          "setadmin",
+          "myid",
+          "fixadmin"
         ];
 
         if (isFromMe && !rootActive && !allowedSelfCommands.includes(trimmedLower)) {
