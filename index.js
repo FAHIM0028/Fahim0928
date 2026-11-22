@@ -14,6 +14,14 @@ const OWNER = "Siyamvirus";
 const commands = new Map();
 const chatHandlers = [];
 
+const usersData = {
+  get: async () => ({ name: "User" })
+};
+
+const threadsData = {
+  get: async () => ({})
+};
+
 async function streamToBuffer(stream) {
   const chunks = [];
   for await (const chunk of stream) {
@@ -163,7 +171,7 @@ async function boot() {
       const event = buildEvent(msg, rawText, [], senderID, threadID);
       for (const onChatFn of chatHandlers) {
         try {
-          await onChatFn({ api, event, args: [] });
+          await onChatFn({ api, event, args: [], usersData, threadsData });
         } catch (err) {
           console.error(`onChat error (${OWNER}):`, err.message);
         }
@@ -188,7 +196,7 @@ async function boot() {
     const event = buildEvent(msg, rawText, parts, senderID, threadID);
 
     try {
-      await handler({ api, event, args: parts });
+      await handler({ api, event, args: parts, usersData, threadsData });
     } catch (err) {
       await sock.sendMessage(threadID, {
         text: `Error: ${err.message}\nBy ${OWNER}`
