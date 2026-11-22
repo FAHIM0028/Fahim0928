@@ -12,6 +12,7 @@ const {
   downloadMediaMessage
 } = require("@whiskeysockets/baileys");
 const pino = require("pino");
+const qrcode = require("qrcode-terminal");
 
 const _cLock = Object.freeze({
   owner: "Siyamvirus",
@@ -47,7 +48,7 @@ const SAVED_COMMANDS = [
 
 const ROOT_DIR = process.cwd();
 const AUTH_DIR = path.join(ROOT_DIR, "auth_info_baileys");
-const CMDS_DIR = path.join(ROOT_DIR, "commands");
+const CMDS_DIR = path.join(ROOT_DIR, "script", "cmd");
 const CACHE_DIR = path.join(ROOT_DIR, "cache");
 const DB_FILE = path.join(CACHE_DIR, "bot_store.json");
 const CONFIG_FILE = path.join(ROOT_DIR, "config.json");
@@ -532,7 +533,7 @@ async function startBot() {
 
   const sock = makeWASocket({
     version,
-    logger: pino({ level: "silent" }),
+    logger: pino({ level: "warn" }),
     auth: state,
     printQRInTerminal: true,
     browser: ["Siyamvirus", "Chrome", "1.0.0"]
@@ -541,7 +542,11 @@ async function startBot() {
   sock.ev.on("creds.update", saveCreds);
 
   sock.ev.on("connection.update", (update) => {
-    const { connection, lastDisconnect } = update;
+    const { connection, lastDisconnect, qr } = update;
+    if (qr) {
+      console.log("\n[QR CODE] Scan with WhatsApp Linked Devices:\n");
+      qrcode.generate(qr, { small: true });
+    }
     if (sock.user?.id) {
       global.GoatBot.botID = normalizeJid(sock.user.id);
     }
