@@ -36,22 +36,6 @@ process.on("uncaughtException", (err) => {
   console.error(`UncaughtException (${OWNER}):`, msg);
 });
 
-function getCurrentDhakaTime() {
-  return new Date().toLocaleTimeString("en-US", {
-    timeZone: "Asia/Dhaka",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: true
-  });
-}
-
-function appendTime(text) {
-  const clean = String(text || "").trim();
-  if (!clean) return "";
-  return `${clean}\n\n🕒 Time: ${getCurrentDhakaTime()}`;
-}
-
 global.GoatBot = global.GoatBot || {};
 global.GoatBot.commands = commands;
 global.GoatBot.aliases = aliasesMap;
@@ -220,10 +204,9 @@ function buildApi(sock, msg) {
       let sent = null;
 
       if (typeof body === "string") {
-        sent = await sock.sendMessage(target, { text: appendTime(body) }, sendOpts);
+        sent = await sock.sendMessage(target, { text: body }, sendOpts);
       } else if (body && typeof body === "object") {
-        const rawCaption = body.body ? String(body.body) : "";
-        const timedCaption = rawCaption ? appendTime(rawCaption) : "";
+        const textBody = body.body ? String(body.body) : "";
         const mentions = Array.isArray(body.mentions)
           ? body.mentions.map((m) => (typeof m === "string" ? m : m.id)).filter(Boolean)
           : undefined;
@@ -247,26 +230,27 @@ function buildApi(sock, msg) {
               ? { video: mediaPayload, ...(mentions ? { mentions } : {}) }
               : { image: mediaPayload, ...(mentions ? { mentions } : {}) };
 
-            // Video/Photo আগে পাঠানো হবে
+            // ভিডিও/ছবি আগে যাবে
             sent = await sock.sendMessage(target, mediaContent, sendOpts);
 
-            // Text ও Time পরের মেসেজে আলাদাভাবে পাঠানো হবে
-            const nextText = timedCaption || `🕒 Time: ${getCurrentDhakaTime()}`;
-            sent = await sock.sendMessage(target, {
-              text: nextText,
-              ...(mentions ? { mentions } : {})
-            });
-          } else if (timedCaption) {
+            // লেখা পরে আলাদা মেসেজে যাবে
+            if (textBody) {
+              sent = await sock.sendMessage(target, {
+                text: textBody,
+                ...(mentions ? { mentions } : {})
+              });
+            }
+          } else if (textBody) {
             sent = await sock.sendMessage(
               target,
-              { text: timedCaption, ...(mentions ? { mentions } : {}) },
+              { text: textBody, ...(mentions ? { mentions } : {}) },
               sendOpts
             );
           }
-        } else if (timedCaption) {
+        } else if (textBody) {
           sent = await sock.sendMessage(
             target,
-            { text: timedCaption, ...(mentions ? { mentions } : {}) },
+            { text: textBody, ...(mentions ? { mentions } : {}) },
             sendOpts
           );
         }
@@ -431,7 +415,7 @@ async function boot() {
             });
             return;
           } catch (err) {
-            await sock.sendMessage(threadID, { text: appendTime(`Error: ${err.message}`) });
+            await sock.sendMessage(threadID, { text: `Error: ${err.message}` });
             return;
           }
         }
@@ -460,7 +444,7 @@ async function boot() {
               });
               return;
             } catch (err) {
-              await sock.sendMessage(threadID, { text: appendTime(`Error: ${err.message}`) });
+              await sock.sendMessage(threadID, { text: `Error: ${err.message}` });
               return;
             }
           }
@@ -525,7 +509,7 @@ async function boot() {
         });
       } catch (err) {
         await sock.sendMessage(threadID, {
-          text: appendTime(`Error: ${err.message}\nBy ${OWNER}`)
+          text: `Error: ${err.message}\nBy ${OWNER}`
         });
       }
     });
