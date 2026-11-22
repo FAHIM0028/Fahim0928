@@ -211,14 +211,6 @@ function buildApi(sock, msg) {
           ? body.mentions.map((m) => (typeof m === "string" ? m : m.id)).filter(Boolean)
           : undefined;
 
-        if (textBody) {
-          sent = await sock.sendMessage(
-            target,
-            { text: textBody, ...(mentions ? { mentions } : {}) },
-            sendOpts
-          );
-        }
-
         if (body.attachment) {
           let mediaPayload = null;
           let isVideo = false;
@@ -235,11 +227,31 @@ function buildApi(sock, msg) {
 
           if (mediaPayload) {
             const mediaContent = isVideo
-              ? { video: mediaPayload, ...(mentions ? { mentions } : {}) }
-              : { image: mediaPayload, ...(mentions ? { mentions } : {}) };
+              ? {
+                  video: mediaPayload,
+                  ...(textBody ? { caption: textBody } : {}),
+                  ...(mentions ? { mentions } : {})
+                }
+              : {
+                  image: mediaPayload,
+                  ...(textBody ? { caption: textBody } : {}),
+                  ...(mentions ? { mentions } : {})
+                };
 
-            sent = await sock.sendMessage(target, mediaContent);
+            sent = await sock.sendMessage(target, mediaContent, sendOpts);
+          } else if (textBody) {
+            sent = await sock.sendMessage(
+              target,
+              { text: textBody, ...(mentions ? { mentions } : {}) },
+              sendOpts
+            );
           }
+        } else if (textBody) {
+          sent = await sock.sendMessage(
+            target,
+            { text: textBody, ...(mentions ? { mentions } : {}) },
+            sendOpts
+          );
         }
       }
 
