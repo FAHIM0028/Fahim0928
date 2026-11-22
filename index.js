@@ -346,8 +346,21 @@ async function resolveAttachmentBuffer(att) {
   if (typeof att === "string" && att.startsWith("http")) {
     return global.utils.getStreamFromURL(att);
   }
+  if (typeof att === "string" && fs.existsSync(att)) {
+    return fs.readFile(att);
+  }
   if (att.url && typeof att.url === "string") {
     return global.utils.getStreamFromURL(att.url);
+  }
+  if (att.path && typeof att.path === "string" && fs.existsSync(att.path)) {
+    return fs.readFile(att.path);
+  }
+  if (att && typeof att.on === "function") {
+    const chunks = [];
+    for await (const chunk of att) {
+      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    }
+    return Buffer.concat(chunks);
   }
   if (att.imageMessage) {
     return downloadMediaMessage({ message: { imageMessage: att.imageMessage } }, "buffer", {}, {});
@@ -359,6 +372,14 @@ async function resolveAttachmentBuffer(att) {
     return downloadMediaMessage({ message: { stickerMessage: att.stickerMessage } }, "buffer", {}, {});
   }
   return null;
+}
+
+function isVideoBuffer(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 12) return false;
+  const ftyp = buf.slice(4, 8).toString("ascii");
+  if (ftyp === "ftyp") return true;
+  if (buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3) return true;
+  return false;
 }
 
 async function buildBaileysContent(payload, mentionsMap = {}) {
@@ -388,12 +409,25 @@ async function buildBaileysContent(payload, mentionsMap = {}) {
       for (const item of list) {
         const buf = await resolveAttachmentBuffer(item);
         if (buf) {
+          const itemStr = typeof item === "string" ? item.toLowerCase() : "";
+          const pathStr = typeof item?.path === "string" ? item.path.toLowerCase() : "";
           const isVideo =
-            (typeof item === "string" && item.toLowerCase().includes(".mp4")) ||
-            Boolean(item?.videoMessage);
+            payload.isVideo === true ||
+            payload.type === "video" ||
+            itemStr.includes(".mp4") ||
+            itemStr.includes(".mov") ||
+            itemStr.includes(".mkv") ||
+            itemStr.includes("video") ||
+            pathStr.includes(".mp4") ||
+            pathStr.includes(".mov") ||
+            pathStr.includes(".mkv") ||
+            Boolean(item?.videoMessage) ||
+            isVideoBuffer(buf);
+
           if (isVideo) {
             return {
               video: buf,
+              mimetype: "video/mp4",
               caption: text || undefined,
               ...(allMentions.length ? { mentions: allMentions } : {})
             };
