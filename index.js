@@ -47,7 +47,8 @@ const SAVED_COMMANDS = [
   "root",
   "admin",
   "setadmin",
-  "auto"
+  "auto",
+  "help"
 ];
 
 const ROOT_DIR = process.cwd();
@@ -321,6 +322,8 @@ global.GoatBot = {
   config: botConfig,
   adminConfig,
   botID: "",
+  commands,
+  aliases,
   onReaction: onReactionMap,
   onReply: onReplyMap
 };
@@ -403,6 +406,11 @@ function loadCommands() {
         console.error(`[ERROR] Failed loading ${file}:`, err.message);
       }
     }
+  }
+
+  if (global.GoatBot) {
+    global.GoatBot.commands = commands;
+    global.GoatBot.aliases = aliases;
   }
 
   if (fs.existsSync(EVENTS_DIR)) {
@@ -1280,7 +1288,8 @@ async function startBot() {
           "myid",
           "fixadmin",
           "auto test",
-          "auto"
+          "auto",
+          "help"
         ];
 
         if (isFromMe && !rootActive && !allowedSelfCommands.includes(trimmedLower)) {
