@@ -70,6 +70,13 @@ function loadCommands(dirPath) {
 }
 
 function buildApi(sock, msg) {
+  const reactFn = async (emoji, messageID, threadID) => {
+    const target = threadID || msg.key.remoteJid;
+    return await sock.sendMessage(target, {
+      react: { text: emoji, key: msg.key }
+    });
+  };
+
   return {
     sendMessage: async (body, threadID) => {
       const target = threadID || msg.key.remoteJid;
@@ -100,12 +107,8 @@ function buildApi(sock, msg) {
         }
       }
     },
-    setMessageReaction: async (emoji, messageID, threadID) => {
-      const target = threadID || msg.key.remoteJid;
-      return await sock.sendMessage(target, {
-        react: { text: emoji, key: msg.key }
-      });
-    }
+    setMessageReaction: reactFn,
+    messageReaction: reactFn
   };
 }
 
