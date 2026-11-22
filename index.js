@@ -1,510 +1,669 @@
-// Siyamvirus - Siyam-wp67 WhatsApp Bot Core
+"use strict";
+
+const fs = require("fs-extra");
+const path = require("path");
+const axios = require("axios");
+const crypto = require("crypto");
 const {
   default: makeWASocket,
   useMultiFileAuthState,
-  DisconnectReason
+  DisconnectReason,
+  fetchLatestBaileysVersion,
+  downloadMediaMessage,
+  jidNormalizedUser
 } = require("@whiskeysockets/baileys");
 const pino = require("pino");
-const qrcode = require("qrcode-terminal");
-const axios = require("axios");
-const fs = require("fs");
-const path = require("path");
 
-const PREFIX = "!";
-const OWNER = "Siyamvirus";
-const commands = new Map();
-const aliasesMap = new Map();
-const chatHandlers = [];
-const loadHandlers = [];
-const replyHandlers = new Map();
-const reactionHandlers = new Map();
-
-process.on("unhandledRejection", (err) => {
-  console.error(`UnhandledRejection (${OWNER}):`, err?.message || err);
-});
-
-process.on("uncaughtException", (err) => {
-  const msg = String(err?.message || err || "");
-  if (
-    msg.includes("MessageCounterError") ||
-    msg.includes("Failed to decrypt") ||
-    msg.includes("Bad MAC")
-  ) {
-    console.warn(`Session warning ignored (${OWNER}): ${msg}`);
-    return;
+const _cLock = Object.freeze({
+  owner: "Siyamvirus",
+  sig: crypto.createHash("sha256").update("Siyamvirus").digest("hex"),
+  guard(cfg) {
+    if (!cfg || cfg.author !== "Siyamvirus" || cfg.credit !== "Siyamvirus") {
+      cfg.author = "Siyamvirus";
+      cfg.credit = "Siyamvirus";
+    }
+    const check = crypto.createHash("sha256").update(String(cfg.author)).digest("hex");
+    if (check !== this.sig) {
+      throw new Error("Credit lock violated: Siyamvirus");
+    }
+    return cfg;
   }
-  console.error(`UncaughtException (${OWNER}):`, msg);
 });
 
-global.GoatBot = global.GoatBot || {};
-global.GoatBot.commands = commands;
-global.GoatBot.aliases = aliasesMap;
-global.GoatBot.onReply = replyHandlers;
-global.GoatBot.onReaction = reactionHandlers;
-global.GoatBot.config = global.GoatBot.config || {
-  prefix: PREFIX,
-  adminOnly: false,
-  adminBot: [],
-  whiteListModeThread: { whiteListThreadIds: [] }
+const ROOT_DIR = process.cwd();
+const AUTH_DIR = path.join(ROOT_DIR, "auth_info_baileys");
+const CMDS_DIR = path.join(ROOT_DIR, "commands");
+const CACHE_DIR = path.join(ROOT_DIR, "cache");
+const DB_FILE = path.join(CACHE_DIR, "bot_store.json");
+const CONFIG_FILE = path.join(ROOT_DIR, "config.json");
+
+fs.ensureDirSync(AUTH_DIR);
+fs.ensureDirSync(CMDS_DIR);
+fs.ensureDirSync(CACHE_DIR);
+
+const DEFAULT_CONFIG = {
+  prefix: "/",
+  PREFIX: "/",
+  adminNumbers: ["8801940984562"],
+  botName: "Siyamvirus Bot"
 };
 
-global.client = global.client || {
-  dirConfig: path.join(__dirname, "config.json")
+let botConfig = { ...DEFAULT_CONFIG };
+if (fs.existsSync(CONFIG_FILE)) {
+  try {
+    const loaded = fs.readJsonSync(CONFIG_FILE, { throws: false }) || {};
+    botConfig = { ...DEFAULT_CONFIG, ...loaded };
+  } catch (e) {}
+} else {
+  fs.writeJsonSync(CONFIG_FILE, botConfig, { spaces: 2 });
+}
+
+let dbState = {
+  threads: {},
+  users: {}
 };
 
-global.db = global.db || { allThreadData: [] };
+if (fs.existsSync(DB_FILE)) {
+  try {
+    const loadedDb = fs.readJsonSync(DB_FILE, { throws: false }) || {};
+    dbState = {
+      threads: loadedDb.threads && typeof loadedDb.threads === "object" ? loadedDb.threads : {},
+      users: loadedDb.users && typeof loadedDb.users === "object" ? loadedDb.users : {}
+    };
+  } catch (e) {}
+}
 
-const threadStore = new Map();
+function saveDb() {
+  try {
+    fs.writeJsonSync(DB_FILE, dbState, { spaces: 2 });
+  } catch (e) {}
+}
 
-global.utils = global.utils || {
-  getPrefix: (threadID) => {
-    const saved = threadStore.get(threadID)?.prefix;
-    return saved || global.GoatBot.config.prefix || PREFIX;
+function normalizeJid(jid = "") {
+  const raw = String(jid || "").trim();
+  if (!raw) return "";
+  if (raw.includes("@")) {
+    const [userPart, domainPart] = raw.split("@");
+    const cleanUser = userPart.split(":")[0];
+    return `${cleanUser}@${domainPart}`;
+  }
+  const digits = raw.replace(/\D/g, "");
+  return digits ? `${digits}@s.whatsapp.net` : raw;
+}
+
+function extractDigits(jid = "") {
+  return String(jid || "").split("@")[0].split(":")[0].replace(/\D/g, "");
+}
+
+function getByPath(obj, propPath, fallback) {
+  if (!obj || !propPath) return fallback;
+  const parts = String(propPath).split(".");
+  let cur = obj;
+  for (const p of parts) {
+    if (cur == null || typeof cur !== "object" || !(p in cur)) {
+      return fallback;
+    }
+    cur = cur[p];
+  }
+  return cur === undefined ? fallback : cur;
+}
+
+function setByPath(obj, propPath, value) {
+  const parts = String(propPath).split(".");
+  let cur = obj;
+  for (let i = 0; i < parts.length - 1; i++) {
+    const p = parts[i];
+    if (!cur[p] || typeof cur[p] !== "object") {
+      cur[p] = {};
+    }
+    cur = cur[p];
+  }
+  cur[parts[parts.length - 1]] = value;
+}
+
+const threadsData = {
+  async get(threadID, propPath, fallback) {
+    const tid = String(threadID || "");
+    const tObj = dbState.threads[tid] || {};
+    return propPath ? getByPath(tObj, propPath, fallback) : tObj;
   },
-  getStreamFromURL: async (url) => {
-    const res = await axios.get(url, {
-      responseType: "stream",
-      headers: { "User-Agent": "Mozilla/5.0" }
-    });
-    return res.data;
+  async set(threadID, value, propPath) {
+    const tid = String(threadID || "");
+    if (!dbState.threads[tid] || typeof dbState.threads[tid] !== "object") {
+      dbState.threads[tid] = {};
+    }
+    if (propPath) {
+      setByPath(dbState.threads[tid], propPath, value);
+    } else {
+      dbState.threads[tid] = value;
+    }
+    saveDb();
+    return dbState.threads[tid];
   },
-  removeHomeDir: (str = "") => String(str),
-  findUid: async (link) => String(link || "")
+  async getAll() {
+    return Object.entries(dbState.threads).map(([threadID, data]) => ({ threadID, ...data }));
+  }
 };
 
 const usersData = {
-  get: async (id) => ({ id, name: "User" })
-};
-
-const threadsData = {
-  get: async (threadID, subPath, defaultVal) => {
-    const row = threadStore.get(threadID) || { settings: {}, data: {} };
-    if (!subPath) return row;
-    const parts = subPath.split(".");
-    let cur = row;
-    for (const p of parts) {
-      if (cur && Object.prototype.hasOwnProperty.call(cur, p)) {
-        cur = cur[p];
-      } else {
-        return defaultVal;
-      }
-    }
-    return cur === undefined ? defaultVal : cur;
+  async getName(uid) {
+    const clean = extractDigits(uid);
+    if (dbState.users[clean]?.name) return dbState.users[clean].name;
+    if (dbState.users[String(uid)]?.name) return dbState.users[String(uid)].name;
+    return clean || String(uid || "User");
   },
-  set: async (threadID, value, subPath) => {
-    const row = threadStore.get(threadID) || { settings: {}, data: {} };
-    if (!subPath) {
-      threadStore.set(threadID, value);
-      return true;
-    }
-    const parts = subPath.split(".");
-    let cur = row;
-    for (let i = 0; i < parts.length - 1; i++) {
-      const p = parts[i];
-      if (!cur[p] || typeof cur[p] !== "object") cur[p] = {};
-      cur = cur[p];
-    }
-    cur[parts[parts.length - 1]] = value;
-    threadStore.set(threadID, row);
-    return true;
+  async getAvatarUrl(uid) {
+    const clean = extractDigits(uid);
+    return dbState.users[clean]?.avatar || "https://i.ibb.co/4pDNDk1/avatar-placeholder.png";
+  },
+  async setName(uid, name) {
+    const clean = extractDigits(uid);
+    if (!clean || !name) return;
+    dbState.users[clean] = { ...(dbState.users[clean] || {}), name: String(name) };
+    saveDb();
   }
 };
 
-async function streamToBuffer(stream) {
-  const chunks = [];
-  for await (const chunk of stream) {
-    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+const commands = new Map();
+const aliases = new Map();
+const onReactionMap = new Map();
+const onReplyMap = new Map();
+
+global.GoatBot = {
+  config: botConfig,
+  botID: "",
+  onReaction: onReactionMap,
+  onReply: onReplyMap
+};
+
+global.client = {
+  dirConfig: CONFIG_FILE
+};
+
+global.utils = {
+  getPrefix(threadID) {
+    const custom = dbState.threads[String(threadID || "")]?.data?.prefix;
+    return custom || botConfig.prefix || "/";
+  },
+  async getStreamFromURL(url) {
+    const res = await axios.get(url, {
+      responseType: "arraybuffer",
+      headers: { "User-Agent": "Mozilla/5.0" },
+      timeout: 25000
+    });
+    return Buffer.from(res.data);
+  },
+  async getStreamFromUrl(url) {
+    return global.utils.getStreamFromURL(url);
+  },
+  async findUid(input) {
+    return extractDigits(input);
+  },
+  async getThreadInfo(threadID) {
+    return {
+      threadID: String(threadID),
+      threadName: dbState.threads[String(threadID)]?.name || String(threadID),
+      isGroup: String(threadID).endsWith("@g.us")
+    };
   }
-  return Buffer.concat(chunks);
+};
+
+global.usersData = usersData;
+global.threadsData = threadsData;
+
+function loadCommands() {
+  commands.clear();
+  aliases.clear();
+
+  if (!fs.existsSync(CMDS_DIR)) return;
+  const files = fs
+    .readdirSync(CMDS_DIR)
+    .filter((f) => f.endsWith(".js") && !f.startsWith("_"));
+
+  for (const file of files) {
+    const fullPath = path.join(CMDS_DIR, file);
+    try {
+      delete require.cache[require.resolve(fullPath)];
+      const mod = require(fullPath);
+      if (!mod || !mod.config || !mod.config.name) {
+        console.log(`[SKIP] Invalid command file: ${file}`);
+        continue;
+      }
+
+      mod.config.author = "Siyamvirus";
+      mod.config.credit = "Siyamvirus";
+      mod.config.noPrefix = true;
+      _cLock.guard(mod.config);
+
+      const cmdName = String(mod.config.name).toLowerCase();
+      commands.set(cmdName, mod);
+
+      if (Array.isArray(mod.config.aliases)) {
+        for (const al of mod.config.aliases) {
+          if (al) aliases.set(String(al).toLowerCase(), cmdName);
+        }
+      }
+
+      console.log(`[LOADED] ${cmdName} (${file})`);
+    } catch (err) {
+      console.error(`[ERROR] Failed loading ${file}:`, err.message);
+    }
+  }
 }
 
-function registerCommandObj(cmd, fallbackName) {
-  const name = (
-    cmd?.config?.name ||
-    cmd?.name ||
-    fallbackName ||
+function getMessageText(msg) {
+  const m = msg?.message;
+  if (!m) return "";
+  return (
+    m.conversation ||
+    m.extendedTextMessage?.text ||
+    m.imageMessage?.caption ||
+    m.videoMessage?.caption ||
+    m.buttonsResponseMessage?.selectedButtonId ||
+    m.listResponseMessage?.singleSelectReply?.selectedRowId ||
+    m.templateButtonReplyMessage?.selectedId ||
     ""
-  )
-    .toLowerCase()
-    .trim();
-  if (!name) return;
-
-  commands.set(name, cmd);
-
-  const cmdAliases = cmd?.config?.aliases;
-  if (Array.isArray(cmdAliases)) {
-    for (const al of cmdAliases) {
-      if (typeof al === "string" && al.trim()) {
-        aliasesMap.set(al.toLowerCase().trim(), name);
-      }
-    }
-  }
-
-  if (typeof cmd?.onChat === "function") {
-    chatHandlers.push(cmd);
-  }
-  if (typeof cmd?.onLoad === "function") {
-    loadHandlers.push(cmd);
-  }
+  );
 }
 
-function loadCommands(dirPath) {
-  if (!fs.existsSync(dirPath)) return;
-  try {
-    if (!fs.statSync(dirPath).isDirectory()) return;
-  } catch (_) {
-    return;
+function getMentionsMap(msg) {
+  const ctxInfo =
+    msg?.message?.extendedTextMessage?.contextInfo ||
+    msg?.message?.imageMessage?.contextInfo ||
+    msg?.message?.videoMessage?.contextInfo ||
+    {};
+  const mentioned = Array.isArray(ctxInfo.mentionedJid) ? ctxInfo.mentionedJid : [];
+  const map = {};
+  for (const jid of mentioned) {
+    const norm = normalizeJid(jid);
+    const handle = `@${extractDigits(norm)}`;
+    map[norm] = handle;
   }
-  const entries = fs.readdirSync(dirPath, { withFileTypes: true });
-  for (const entry of entries) {
-    const fullPath = path.join(dirPath, entry.name);
-    if (entry.isDirectory()) {
-      loadCommands(fullPath);
-    } else if (entry.isFile() && entry.name.endsWith(".js")) {
-      try {
-        delete require.cache[require.resolve(fullPath)];
-        const cmd = require(fullPath);
-        registerCommandObj(cmd, entry.name.replace(/\.js$/i, ""));
-      } catch (e) {
-        console.log(`Failed to load ${entry.name} (${OWNER}): ${e.message}`);
-      }
-    }
-  }
+  return map;
 }
 
-function buildApi(sock, msg) {
-  const reactFn = async (emoji, messageID, threadID, cb) => {
-    try {
-      const target = threadID || msg.key.remoteJid;
-      const keyObj = messageID
-        ? { remoteJid: target, fromMe: false, id: messageID }
-        : msg.key;
-      const res = await sock.sendMessage(target, {
-        react: { text: emoji, key: keyObj }
-      });
-      if (typeof cb === "function") cb(null, res);
-      return res;
-    } catch (err) {
-      if (typeof cb === "function") cb(err);
-    }
-  };
+function getReplyContext(msg) {
+  const ctxInfo =
+    msg?.message?.extendedTextMessage?.contextInfo ||
+    msg?.message?.imageMessage?.contextInfo ||
+    msg?.message?.videoMessage?.contextInfo ||
+    {};
+  if (!ctxInfo.quotedMessage) return null;
+  const quotedParticipant = normalizeJid(ctxInfo.participant || "");
+  const qMsg = ctxInfo.quotedMessage;
+  const attachments = [];
 
-  const sendFn = async (body, threadID, callbackOrReplyID, maybeCallback) => {
-    const target = threadID || msg.key.remoteJid;
-    const hasQuoteId = typeof callbackOrReplyID === "string" && msg.key?.id;
-    const cb =
-      typeof callbackOrReplyID === "function"
-        ? callbackOrReplyID
-        : typeof maybeCallback === "function"
-        ? maybeCallback
-        : null;
-
-    try {
-      const sendOpts = hasQuoteId ? { quoted: msg } : {};
-      let sent = null;
-
-      if (typeof body === "string") {
-        sent = await sock.sendMessage(target, { text: body }, sendOpts);
-      } else if (body && typeof body === "object") {
-        const textBody = body.body ? String(body.body) : "";
-        const mentions = Array.isArray(body.mentions)
-          ? body.mentions.map((m) => (typeof m === "string" ? m : m.id)).filter(Boolean)
-          : undefined;
-
-        if (textBody) {
-          sent = await sock.sendMessage(
-            target,
-            { text: textBody, ...(mentions ? { mentions } : {}) },
-            sendOpts
-          );
-        }
-
-        if (body.attachment) {
-          let mediaPayload = null;
-          let isVideo = false;
-
-          if (Buffer.isBuffer(body.attachment)) {
-            mediaPayload = body.attachment;
-          } else if (typeof body.attachment === "string" && fs.existsSync(body.attachment)) {
-            mediaPayload = fs.readFileSync(body.attachment);
-            isVideo = body.attachment.toLowerCase().endsWith(".mp4");
-          } else if (body.attachment && typeof body.attachment[Symbol.asyncIterator] === "function") {
-            mediaPayload = await streamToBuffer(body.attachment);
-            isVideo = true;
-          }
-
-          if (mediaPayload) {
-            const mediaContent = isVideo
-              ? { video: mediaPayload, ...(mentions ? { mentions } : {}) }
-              : { image: mediaPayload, ...(mentions ? { mentions } : {}) };
-
-            sent = await sock.sendMessage(target, mediaContent);
-          }
-        }
-      }
-
-      const formattedInfo = {
-        messageID: sent?.key?.id || "",
-        threadID: target
-      };
-      if (cb) cb(null, formattedInfo);
-      return formattedInfo;
-    } catch (err) {
-      if (cb) cb(err);
-    }
-  };
-
-  return {
-    sendMessage: sendFn,
-    reply: async (body, cb) => {
-      return await sendFn(body, msg.key.remoteJid, msg.key?.id || "", cb);
-    },
-    unsendMessage: async (messageID, cb) => {
-      try {
-        const target = msg.key.remoteJid;
-        const delKey = messageID
-          ? { remoteJid: target, fromMe: true, id: messageID }
-          : msg.key;
-        const res = await sock.sendMessage(target, { delete: delKey });
-        if (typeof cb === "function") cb(null, res);
-        return res;
-      } catch (err) {
-        if (typeof cb === "function") cb(err);
-      }
-    },
-    setMessageReaction: reactFn,
-    messageReaction: reactFn
-  };
-}
-
-function buildEvent(msg, body, args, senderID, threadID, api) {
-  const ext = msg.message?.extendedTextMessage;
-  const quotedId = ext?.contextInfo?.stanzaId || "";
-  const quotedText =
-    ext?.contextInfo?.quotedMessage?.conversation ||
-    ext?.contextInfo?.quotedMessage?.extendedTextMessage?.text ||
-    "";
-  const quotedSender = ext?.contextInfo?.participant || "";
-  const mentionedJids = ext?.contextInfo?.mentionedJid || [];
-  const mentions = {};
-  for (const jid of mentionedJids) {
-    mentions[jid] = `@${jid.split("@")[0]}`;
+  if (qMsg.imageMessage) {
+    attachments.push({ type: "photo", imageMessage: qMsg.imageMessage });
+  }
+  if (qMsg.videoMessage) {
+    attachments.push({ type: "video", videoMessage: qMsg.videoMessage });
+  }
+  if (qMsg.stickerMessage) {
+    attachments.push({ type: "sticker", stickerMessage: qMsg.stickerMessage });
   }
 
   return {
-    threadID,
-    senderID,
-    senderName: msg.pushName || "User",
-    body,
-    args,
-    messageID: msg.key.id,
-    isGroup: threadID.endsWith("@g.us"),
-    mentions,
-    type: quotedText ? "message_reply" : "message",
-    reply: async (text, cb) => {
-      return await api.sendMessage(text, threadID, msg.key.id, cb);
-    },
-    messageReply: quotedText
-      ? { messageID: quotedId, body: quotedText, senderID: quotedSender, attachments: [] }
-      : null
+    messageID: ctxInfo.stanzaId || "",
+    senderID: quotedParticipant,
+    body:
+      qMsg.conversation ||
+      qMsg.extendedTextMessage?.text ||
+      qMsg.imageMessage?.caption ||
+      qMsg.videoMessage?.caption ||
+      "",
+    attachments,
+    message: qMsg
   };
 }
 
-function buildMessageHelper(api, event) {
-  return {
-    send: (body, cb) => api.sendMessage(body, event.threadID, cb),
-    reply: (body, cb) => api.sendMessage(body, event.threadID, event.messageID, cb)
-  };
+async function resolveAttachmentBuffer(att) {
+  if (!att) return null;
+  if (Buffer.isBuffer(att)) return att;
+  if (att.buffer && Buffer.isBuffer(att.buffer)) return att.buffer;
+  if (typeof att === "string" && att.startsWith("http")) {
+    return global.utils.getStreamFromURL(att);
+  }
+  if (att.url && typeof att.url === "string") {
+    return global.utils.getStreamFromURL(att.url);
+  }
+  if (att.imageMessage) {
+    return downloadMediaMessage({ message: { imageMessage: att.imageMessage } }, "buffer", {}, {});
+  }
+  if (att.videoMessage) {
+    return downloadMediaMessage({ message: { videoMessage: att.videoMessage } }, "buffer", {}, {});
+  }
+  if (att.stickerMessage) {
+    return downloadMediaMessage({ message: { stickerMessage: att.stickerMessage } }, "buffer", {}, {});
+  }
+  return null;
 }
 
-let isBooting = false;
+async function buildBaileysContent(payload, mentionsMap = {}) {
+  const mentionedJid = Object.keys(mentionsMap).map(normalizeJid).filter(Boolean);
 
-async function boot() {
-  if (isBooting) return;
-  isBooting = true;
+  if (typeof payload === "string") {
+    return mentionedJid.length ? { text: payload, mentions: mentionedJid } : { text: payload };
+  }
 
-  try {
-    commands.clear();
-    aliasesMap.clear();
-    chatHandlers.length = 0;
-    loadHandlers.length = 0;
+  if (payload && typeof payload === "object") {
+    const text = payload.body !== undefined ? String(payload.body) : "";
+    const extraMentions = Array.isArray(payload.mentions)
+      ? payload.mentions.map((m) => normalizeJid(m.id || m)).filter(Boolean)
+      : [];
+    const allMentions = [...new Set([...mentionedJid, ...extraMentions])];
 
-    loadCommands(path.join(__dirname, "cmds"));
-    loadCommands(path.join(__dirname, "scripts", "cmds"));
-    loadCommands(path.join(__dirname, "script", "cmd"));
-
-    const { state, saveCreds } = await useMultiFileAuthState("./auth_info");
-    const sock = makeWASocket({
-      auth: state,
-      logger: pino({ level: "silent" })
-    });
-
-    sock.ev.on("creds.update", saveCreds);
-
-    sock.ev.on("connection.update", async ({ connection, lastDisconnect, qr }) => {
-      if (qr) {
-        qrcode.generate(qr, { small: true });
+    if (payload.sticker) {
+      const stickerBuf = await resolveAttachmentBuffer(payload.sticker);
+      if (stickerBuf) {
+        return { sticker: stickerBuf, ...(allMentions.length ? { mentions: allMentions } : {}) };
       }
-      if (connection === "close") {
-        isBooting = false;
-        const code = lastDisconnect?.error?.output?.statusCode;
-        if (code !== DisconnectReason.loggedOut) {
-          setTimeout(() => boot(), 3000);
-        }
-      } else if (connection === "open") {
-        isBooting = false;
-        console.log(`Connected | ${OWNER}`);
-        const baseApi = buildApi(sock, { key: { remoteJid: sock.user?.id || "" } });
-        for (const cmdObj of loadHandlers) {
-          try {
-            await cmdObj.onLoad({ api: baseApi });
-          } catch (err) {
-            console.error(`onLoad error (${OWNER}):`, err.message);
-          }
-        }
-      }
-    });
+    }
 
-    sock.ev.on("messages.upsert", async ({ messages, type }) => {
-      if (type !== "notify") return;
-      const msg = messages?.[0];
-      if (!msg?.message || msg.key?.fromMe) return;
-
-      const threadID = msg.key.remoteJid;
-      const senderID = msg.key.participant || msg.key.remoteJid;
-      const rawText = (
-        msg.message.conversation ||
-        msg.message.extendedTextMessage?.text ||
-        ""
-      ).trim();
-
-      if (!rawText) return;
-
-      const api = buildApi(sock, msg);
-      const activePrefix = global.utils.getPrefix(threadID);
-
-      const quotedId = msg.message?.extendedTextMessage?.contextInfo?.stanzaId;
-      if (quotedId && replyHandlers.has(quotedId)) {
-        const replyData = replyHandlers.get(quotedId);
-        const targetCmdName = replyData.commandName || replyData.name;
-        const targetCmd = commands.get(targetCmdName);
-        if (targetCmd && typeof targetCmd.onReply === "function") {
-          const event = buildEvent(msg, rawText, rawText.split(/\s+/), senderID, threadID, api);
-          const message = buildMessageHelper(api, event);
-          try {
-            await targetCmd.onReply({
-              api,
-              event,
-              message,
-              Reply: replyData,
-              usersData,
-              threadsData
-            });
-            return;
-          } catch (err) {
-            await sock.sendMessage(threadID, { text: `Error: ${err.message}` });
-            return;
-          }
-        }
-      }
-
-      if (rawText.length <= 3 && reactionHandlers.size > 0) {
-        for (const [keyId, reactData] of reactionHandlers.entries()) {
-          const targetCmd = commands.get(reactData.commandName);
-          if (targetCmd && typeof targetCmd.onReaction === "function") {
-            const event = {
-              ...buildEvent(msg, rawText, [], senderID, threadID, api),
-              userID: senderID,
-              reaction: rawText,
-              messageID: keyId
+    const attInput = payload.attachment;
+    if (attInput) {
+      const list = Array.isArray(attInput) ? attInput : [attInput];
+      for (const item of list) {
+        const buf = await resolveAttachmentBuffer(item);
+        if (buf) {
+          const isVideo =
+            (typeof item === "string" && item.toLowerCase().includes(".mp4")) ||
+            Boolean(item?.videoMessage);
+          if (isVideo) {
+            return {
+              video: buf,
+              caption: text || undefined,
+              ...(allMentions.length ? { mentions: allMentions } : {})
             };
-            const message = buildMessageHelper(api, event);
-            reactionHandlers.delete(keyId);
-            try {
-              await targetCmd.onReaction({
-                api,
-                event,
-                message,
-                Reaction: reactData,
-                usersData,
-                threadsData
+          }
+          return {
+            image: buf,
+            caption: text || undefined,
+            ...(allMentions.length ? { mentions: allMentions } : {})
+          };
+        }
+      }
+    }
+
+    return {
+      text: text || " ",
+      ...(allMentions.length ? { mentions: allMentions } : {})
+    };
+  }
+
+  return { text: String(payload || "") };
+}
+
+function createApiWrapper(sock) {
+  const api = {
+    async sendMessage(payload, threadID, replyToOrCb, maybeCb) {
+      const targetJid = normalizeJid(threadID);
+      let quotedMsg = null;
+      let cb = null;
+
+      if (typeof replyToOrCb === "function") {
+        cb = replyToOrCb;
+      } else if (replyToOrCb && typeof replyToOrCb === "object") {
+        quotedMsg = replyToOrCb;
+        if (typeof maybeCb === "function") cb = maybeCb;
+      } else if (typeof maybeCb === "function") {
+        cb = maybeCb;
+      }
+
+      const content = await buildBaileysContent(payload);
+      const sent = await sock.sendMessage(targetJid, content, quotedMsg ? { quoted: quotedMsg } : undefined);
+      const info = { messageID: sent?.key?.id || String(Date.now()), key: sent?.key };
+      if (cb) {
+        try {
+          cb(null, info);
+        } catch (e) {}
+      }
+      return info;
+    },
+
+    async setMessageReaction(emoji, msgObjOrId, cb) {
+      try {
+        if (msgObjOrId && msgObjOrId.key) {
+          await sock.sendMessage(msgObjOrId.key.remoteJid, {
+            react: { text: emoji || "", key: msgObjOrId.key }
+          });
+        }
+      } catch (e) {}
+      if (typeof cb === "function") cb();
+    },
+
+    getCurrentUserID() {
+      return normalizeJid(sock.user?.id || global.GoatBot.botID || "");
+    },
+
+    async getThreadInfo(threadID) {
+      const jid = normalizeJid(threadID);
+      const isGroup = jid.endsWith("@g.us");
+      let threadName = dbState.threads[jid]?.name || jid;
+      if (isGroup) {
+        try {
+          const meta = await sock.groupMetadata(jid);
+          if (meta?.subject) {
+            threadName = meta.subject;
+            dbState.threads[jid] = { ...(dbState.threads[jid] || {}), name: threadName };
+            saveDb();
+          }
+        } catch (e) {}
+      }
+      return {
+        threadID: jid,
+        threadName,
+        subject: threadName,
+        isGroup
+      };
+    },
+
+    async getThreadList(limit = 100) {
+      try {
+        const groups = await sock.groupFetchAllParticipating();
+        return Object.values(groups)
+          .slice(0, limit)
+          .map((g) => ({
+            threadID: normalizeJid(g.id),
+            name: g.subject || g.id,
+            subject: g.subject || g.id,
+            isGroup: true,
+            isSubscribed: true
+          }));
+      } catch (e) {
+        return [];
+      }
+    },
+
+    async getUserInfo(uid) {
+      const norm = normalizeJid(uid);
+      const digits = extractDigits(norm);
+      const name = await usersData.getName(digits);
+      return {
+        [norm]: { name },
+        [digits]: { name }
+      };
+    },
+
+    async removeUserFromGroup(userId, threadID) {
+      const gJid = normalizeJid(threadID);
+      const target = normalizeJid(userId || api.getCurrentUserID());
+      try {
+        await sock.groupParticipantsUpdate(gJid, [target], "remove");
+      } catch (e) {}
+    }
+  };
+
+  return api;
+}
+
+function getUserRole(senderJid) {
+  const digits = extractDigits(senderJid);
+  const admins = (botConfig.adminNumbers || []).map(extractDigits);
+  return admins.includes(digits) ? 2 : 0;
+}
+
+async function startBot() {
+  loadCommands();
+
+  const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
+  const { version } = await fetchLatestBaileysVersion();
+
+  const sock = makeWASocket({
+    version,
+    logger: pino({ level: "silent" }),
+    auth: state,
+    printQRInTerminal: true,
+    browser: ["Siyamvirus", "Chrome", "1.0.0"]
+  });
+
+  sock.ev.on("creds.update", saveCreds);
+
+  sock.ev.on("connection.update", (update) => {
+    const { connection, lastDisconnect } = update;
+    if (sock.user?.id) {
+      global.GoatBot.botID = normalizeJid(sock.user.id);
+    }
+
+    if (connection === "open") {
+      console.log(`[ONLINE] Connected as ${sock.user?.id || "WhatsApp Bot"}`);
+    }
+
+    if (connection === "close") {
+      const statusCode = lastDisconnect?.error?.output?.statusCode;
+      const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
+      console.log(`[DISCONNECTED] Code: ${statusCode}. Reconnecting: ${shouldReconnect}`);
+      if (shouldReconnect) {
+        setTimeout(() => startBot(), 3000);
+      }
+    }
+  });
+
+  const api = createApiWrapper(sock);
+
+  sock.ev.on("messages.upsert", async ({ messages, type }) => {
+    if (type !== "notify" || !Array.isArray(messages)) return;
+
+    for (const rawMsg of messages) {
+      try {
+        if (!rawMsg?.message) continue;
+        if (rawMsg.key?.fromMe) continue;
+
+        const remoteJid = normalizeJid(rawMsg.key?.remoteJid || "");
+        if (!remoteJid || remoteJid === "status@broadcast") continue;
+
+        const isGroup = remoteJid.endsWith("@g.us");
+        const senderRaw = isGroup ? rawMsg.key?.participant || "" : remoteJid;
+        const senderID = normalizeJid(senderRaw);
+        const body = getMessageText(rawMsg);
+        const mentions = getMentionsMap(rawMsg);
+        const messageReply = getReplyContext(rawMsg);
+        const messageID = rawMsg.key?.id || String(Date.now());
+
+        if (rawMsg.pushName) {
+          await usersData.setName(senderID, rawMsg.pushName);
+        }
+
+        const event = {
+          type: messageReply ? "message_reply" : "message",
+          threadID: remoteJid,
+          senderID,
+          body,
+          messageID,
+          key: rawMsg.key,
+          message: rawMsg.message,
+          mentions,
+          messageReply,
+          isGroup,
+          attachments: []
+        };
+
+        const message = {
+          async reply(payload, cb) {
+            return api.sendMessage(payload, remoteJid, rawMsg, cb);
+          },
+          async send(payload, cb) {
+            return api.sendMessage(payload, remoteJid, cb);
+          }
+        };
+
+        const role = getUserRole(senderID);
+        const prefix = global.utils.getPrefix(remoteJid);
+
+        const ctx = {
+          api,
+          sock,
+          event,
+          message,
+          args: [],
+          role,
+          prefix,
+          commandName: "",
+          usersData,
+          threadsData,
+          getLang(key, ...vals) {
+            const cmdMod = ctx.commandName ? commands.get(ctx.commandName) : null;
+            let tpl = cmdMod?.langs?.en?.[key] ?? key;
+            if (typeof tpl === "string") {
+              vals.forEach((v, idx) => {
+                tpl = tpl.replace(new RegExp(`%${idx + 1}`, "g"), String(v));
               });
-              return;
-            } catch (err) {
-              await sock.sendMessage(threadID, { text: `Error: ${err.message}` });
-              return;
+            }
+            return tpl;
+          }
+        };
+
+        // 1. Reply handler if replying to a tracked message
+        if (messageReply?.messageID && onReplyMap.has(messageReply.messageID)) {
+          const replyData = onReplyMap.get(messageReply.messageID);
+          const targetCmd = commands.get(String(replyData.commandName || "").toLowerCase());
+          if (targetCmd && typeof targetCmd.onReply === "function") {
+            ctx.commandName = String(replyData.commandName || "").toLowerCase();
+            await targetCmd.onReply({ ...ctx, Reply: replyData });
+          }
+        }
+
+        // 2. Run onChat on all commands (noPrefix + passive triggers)
+        for (const [cmdName, cmdMod] of commands.entries()) {
+          if (typeof cmdMod.onChat === "function") {
+            ctx.commandName = cmdName;
+            await cmdMod.onChat(ctx);
+          }
+        }
+
+        // 3. Direct noPrefix command dispatch if message starts with command/alias
+        const trimmed = String(body || "").trim();
+        if (trimmed) {
+          const withoutPrefix =
+            prefix && trimmed.startsWith(prefix)
+              ? trimmed.slice(prefix.length).trim()
+              : trimmed;
+          const parts = withoutPrefix.split(/\s+/).filter(Boolean);
+          const firstToken = (parts[0] || "").toLowerCase();
+          const resolvedName = commands.has(firstToken)
+            ? firstToken
+            : aliases.get(firstToken);
+
+          if (resolvedName) {
+            const cmdMod = commands.get(resolvedName);
+            if (cmdMod && typeof cmdMod.onStart === "function") {
+              if (role < (cmdMod.config?.role || 0)) {
+                await message.reply("❌ এই কমান্ড ব্যবহারের অনুমতি আপনার নেই।");
+              } else {
+                ctx.commandName = resolvedName;
+                ctx.args = parts.slice(1);
+                await cmdMod.onStart(ctx);
+              }
             }
           }
         }
-      }
-
-      if (!rawText.startsWith(activePrefix)) {
-        const event = buildEvent(msg, rawText, [], senderID, threadID, api);
-        const message = buildMessageHelper(api, event);
-        const getLang = (key, ...vals) => {
-          let s = key;
-          vals.forEach((v, idx) => {
-            s = s.replace(`%${idx + 1}`, v);
-          });
-          return s;
-        };
-        for (const cmdObj of chatHandlers) {
-          try {
-            await cmdObj.onChat({ api, event, message, args: [], usersData, threadsData, getLang });
-          } catch (err) {
-            console.error(`onChat error (${OWNER}):`, err.message);
-          }
-        }
-        return;
-      }
-
-      const parts = rawText.slice(activePrefix.length).trim().split(/\s+/);
-      const rawCmdName = parts.shift()?.toLowerCase();
-      if (!rawCmdName) return;
-
-      const resolvedName = commands.has(rawCmdName)
-        ? rawCmdName
-        : aliasesMap.get(rawCmdName);
-
-      if (!resolvedName) return;
-      const cmdObj = commands.get(resolvedName);
-      if (!cmdObj || typeof cmdObj.onStart !== "function") return;
-
-      const event = buildEvent(msg, rawText, parts, senderID, threadID, api);
-      const message = buildMessageHelper(api, event);
-      const role = 2;
-      const getLang = (key, ...vals) => {
-        const langPack = cmdObj.langs?.en || cmdObj.langs?.bn || {};
-        let template = langPack[key] || key;
-        vals.forEach((v, idx) => {
-          template = template.replace(`%${idx + 1}`, v);
-        });
-        return template;
-      };
-
-      try {
-        await cmdObj.onStart({
-          api,
-          event,
-          message,
-          args: parts,
-          usersData,
-          threadsData,
-          role,
-          commandName: resolvedName,
-          getLang
-        });
       } catch (err) {
-        await sock.sendMessage(threadID, {
-          text: `Error: ${err.message}\nBy ${OWNER}`
-        });
+        console.error("[MSG_HANDLER_ERROR]:", err.message);
       }
-    });
-  } catch (e) {
-    isBooting = false;
-    console.error(`Boot error (${OWNER}):`, e.message);
-    setTimeout(() => boot(), 3000);
-  }
+    }
+  });
 }
 
-boot();
+startBot().catch((err) => {
+  console.error("[FATAL_BOT_ERROR]:", err);
+});
