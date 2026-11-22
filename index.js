@@ -6,6 +6,7 @@ const {
 } = require("@whiskeysockets/baileys");
 const pino = require("pino");
 const qrcode = require("qrcode-terminal");
+const axios = require("axios");
 const fs = require("fs");
 const path = require("path");
 
@@ -16,6 +17,19 @@ const chatHandlers = [];
 
 global.GoatBot = global.GoatBot || {};
 global.GoatBot.onReply = global.GoatBot.onReply || new Map();
+global.GoatBot.config = global.GoatBot.config || {
+  prefix: PREFIX,
+  adminOnly: false,
+  adminBot: []
+};
+
+global.utils = global.utils || {
+  getStreamFromURL: async (url) => {
+    const res = await axios.get(url, { responseType: "stream" });
+    return res.data;
+  },
+  removeHomeDir: (str = "") => String(str)
+};
 
 const usersData = {
   get: async (id) => ({ id, name: "User" })
@@ -117,9 +131,14 @@ function buildApi(sock, msg) {
           if (imagePayload) {
             sent = await sock.sendMessage(
               target,
-              { image: imagePayload, caption },
+              { image: imagePayload },
               sendOpts
             );
+            if (caption) {
+              sent = await sock.sendMessage(target, { text: caption });
+            }
+          } else if (caption) {
+            sent = await sock.sendMessage(target, { text: caption }, sendOpts);
           }
         } else if (caption) {
           sent = await sock.sendMessage(target, { text: caption }, sendOpts);
