@@ -4,7 +4,7 @@ module.exports = {
   config: {
     name: "atim",
     version: "3.0",
-    author: "Siyam + ChatGPT",
+    author: "Siyam",
     role: 2,
     category: "admin",
     noPrefix: true
