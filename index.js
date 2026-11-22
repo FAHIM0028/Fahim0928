@@ -67,6 +67,11 @@ fs.ensureDirSync(CMDS_DIR);
 fs.ensureDirSync(EVENTS_DIR);
 fs.ensureDirSync(CACHE_DIR);
 
+global.temp = global.temp || {};
+if (!global.temp.welcomeEvent) {
+  global.temp.welcomeEvent = {};
+}
+
 const DEFAULT_ADMIN_CONFIG = {
   strictPermission: true,
   ownerNumbers: ["8801940984562", "01940984562"],
@@ -336,7 +341,8 @@ global.utils = {
     const res = await axios.get(url, {
       responseType: "arraybuffer",
       headers: { "User-Agent": "Mozilla/5.0" },
-      timeout: 25000
+      timeout: 20000,
+      maxRedirects: 5
     });
     return Buffer.from(res.data);
   },
@@ -418,6 +424,129 @@ function loadCommands() {
       }
     }
   }
+}
+
+async function fetchValidVideoBuffer(url) {
+  if (!url) return null;
+  try {
+    const res = await axios.get(url, {
+      responseType: "arraybuffer",
+      timeout: 15000,
+      headers: { "User-Agent": "Mozilla/5.0" },
+      maxRedirects: 5
+    });
+    const buf = Buffer.from(res.data);
+    const head = buf.slice(0, 200).toString("utf8").toLowerCase();
+    if (buf.length < 5000 || head.includes("<!doctype html") || head.includes("<html")) {
+      return null;
+    }
+    return buf;
+  } catch (_) {
+    return null;
+  }
+}
+
+async function handleDefaultWelcome({ threadsData, event, api }) {
+  if (event?.logMessageType !== "log:subscribe") return;
+  const { threadID } = event;
+  const added = event.logMessageData?.addedParticipants || [];
+  if (!Array.isArray(added) || added.length === 0) return;
+
+  const botId = typeof api.getCurrentUserID === "function" ? api.getCurrentUserID() : "";
+  const botDigits = extractDigits(botId);
+
+  const isBotAdded =
+    botDigits &&
+    added.some((p) => {
+      const pDigits = extractDigits(p.userFbId || p.id || "");
+      return pDigits && pDigits === botDigits;
+    });
+
+  if (isBotAdded) {
+    const botMsg =
+      "‎𝘽𝙊𝙏 𝘾𝙊𝙉𝙉𝙀𝘾𝙏𝙀𝘿 𝙎𝙐𝙘𝙎𝙀𝙎𝙎𝙁𝙐𝙇𝙇🏴‍☠️📌\n\n𝗟𝗢𝗔𝗗𝗜𝗡𝗚 . . . ...👾🔥😈 /// 𝗔͟𝗖͟͠𝗧𝗜͟͠𝗩𝗘𝗗📨💀⚡▓▓▓▓▓░░░░░ 99% .......\n  ╭────────────◊\n\n🧸—͟͞͞★চলে এসেছি ⚡🧸 তোমাদের মাঝে 👀📌🕸️\nকেমন আছো প্রিয় 🏴‍☠️☄️\n\n—͟͞͞★𝘼𝘾𝙎 𝙒𝙊𝙍𝙇𝘿👀🌪️—͟͞͞★যেকোনোপ্রয়োজনে আমার  সিয়াম ভাইকে নক দিতে পারেন ধন্যবাদ ❤️‍🩹 ⚡ ⚠️\n\n\n📌👀🕸️╰─────────◊";
+    const vidBuf = await fetchValidVideoBuffer(
+      "https://drive.google.com/uc?id=1rBczX9su4fDd1jtaT6_YyocwwFqzk6WF"
+    );
+    await api.sendMessage(
+      vidBuf ? { body: botMsg, attachment: vidBuf, isVideo: true } : botMsg,
+      threadID
+    );
+    return;
+  }
+
+  if (!global.temp.welcomeEvent[threadID]) {
+    global.temp.welcomeEvent[threadID] = {
+      joinTimeout: null,
+      dataAddedParticipants: []
+    };
+  }
+
+  global.temp.welcomeEvent[threadID].dataAddedParticipants.push(...added);
+  clearTimeout(global.temp.welcomeEvent[threadID].joinTimeout);
+
+  global.temp.welcomeEvent[threadID].joinTimeout = setTimeout(async () => {
+    try {
+      const threadInfo =
+        threadsData && typeof threadsData.get === "function"
+          ? await threadsData.get(threadID)
+          : {};
+      if (threadInfo?.settings?.sendWelcomeMessage === false) return;
+
+      const newUsers = global.temp.welcomeEvent[threadID]?.dataAddedParticipants || [];
+      const names = [];
+      const mentions = [];
+
+      for (const u of newUsers) {
+        const rawJid = String(u.userFbId || u.id || "").trim();
+        const digits = extractDigits(rawJid);
+        const savedName = digits ? await usersData.getName(digits) : "";
+        const displayName =
+          u.fullName ||
+          (savedName && savedName !== digits ? savedName : "") ||
+          digits ||
+          "Member";
+
+        if (rawJid) {
+          names.push(displayName);
+          mentions.push({ tag: displayName, id: rawJid });
+        }
+      }
+
+      if (names.length === 0) return;
+
+      const boxName =
+        threadInfo?.threadName ||
+        threadInfo?.name ||
+        (await api.getThreadInfo(threadID))?.threadName ||
+        "Group";
+      const multi = names.length > 1;
+
+      let welcomeMsg =
+        threadInfo?.data?.welcomeMessage ||
+        `🫧🫧👀 প্রিয় 🫵💗👀\n╭•┄┅════❁🌺❁════┅┄•╮ {userName} \n\n\n╰•┄┅════❁🌺❁════┅┄•╯\nআসসালামুয়ালাইকুম 💚👑\n\nআপনাকে স্বাগতম 🏴‍☠️☄️\n {multiple} আমাদের {boxName} গ্রুপে 💢👑🌪️\n\n👑গ্রুপে সবার সাথে মিলেমিশে☄️ থাকবেন এবং যে কোন প্রয়োজনে আমার বস সিয়াম ভাই কে নক করতে পারেন 💖⚡💢\n\n\n\n𝘽𝙊𝙏 𝘾𝙍𝙀𝘼𝙏𝙊𝙍 : 𝘾𝙀𝙊⚠️🏴‍☠️ 𝙎𝙄𝙔𝘼𝙈 👀⚠️👑`;
+
+      welcomeMsg = welcomeMsg
+        .replace(/\{userName\}/g, names.join(", "))
+        .replace(/\{boxName\}|\{threadName\}/g, boxName)
+        .replace(/\{multiple\}/g, multi ? "আপনারা" : "আপনি");
+
+      const vidBuf = await fetchValidVideoBuffer(
+        "https://drive.google.com/uc?id=1XX4YGkqIpgocvMOEz_CbHI5XFvDSptVW"
+      );
+
+      await api.sendMessage(
+        vidBuf
+          ? { body: welcomeMsg, attachment: vidBuf, isVideo: true, mentions }
+          : { body: welcomeMsg, mentions },
+        threadID
+      );
+    } catch (err) {
+      console.error("[WELCOME_SEND_ERROR]:", err.message);
+    } finally {
+      delete global.temp.welcomeEvent[threadID];
+    }
+  }, 1500);
 }
 
 function getMessageText(msg) {
@@ -539,7 +668,9 @@ async function buildBaileysContent(payload, mentionsMap = {}) {
   if (payload && typeof payload === "object") {
     const text = payload.body !== undefined ? String(payload.body) : "";
     const extraMentions = Array.isArray(payload.mentions)
-      ? payload.mentions.map((m) => normalizeJid(m.id || m)).filter(Boolean)
+      ? payload.mentions
+          .map((m) => String(m?.id || m || "").trim())
+          .filter(Boolean)
       : [];
     const allMentions = [...new Set([...mentionedJid, ...extraMentions])];
 
@@ -600,7 +731,8 @@ async function buildBaileysContent(payload, mentionsMap = {}) {
 function createApiWrapper(sock) {
   const api = {
     async sendMessage(payload, threadID, replyToOrCb, maybeCb) {
-      const targetJid = normalizeJid(threadID);
+      const targetJid = String(threadID || "").trim();
+      if (!targetJid) return null;
       let quotedMsg = null;
       let cb = null;
 
@@ -627,7 +759,7 @@ function createApiWrapper(sock) {
 
     async deleteMessage(targetKey) {
       if (!targetKey || !targetKey.id) return false;
-      const remoteJid = normalizeJid(targetKey.remoteJid || "");
+      const remoteJid = String(targetKey.remoteJid || "").trim();
       if (!remoteJid) return false;
       try {
         await sock.sendMessage(remoteJid, {
@@ -635,7 +767,7 @@ function createApiWrapper(sock) {
             remoteJid,
             fromMe: Boolean(targetKey.fromMe),
             id: targetKey.id,
-            participant: targetKey.participant ? normalizeJid(targetKey.participant) : undefined
+            participant: targetKey.participant ? String(targetKey.participant) : undefined
           }
         });
         return true;
@@ -660,7 +792,7 @@ function createApiWrapper(sock) {
     },
 
     async getThreadInfo(threadID) {
-      const jid = normalizeJid(threadID);
+      const jid = String(threadID || "").trim();
       const isGroup = jid.endsWith("@g.us");
       let threadName = dbState.threads[jid]?.name || jid;
       if (isGroup) {
@@ -709,7 +841,7 @@ function createApiWrapper(sock) {
     },
 
     async removeUserFromGroup(userId, threadID) {
-      const gJid = normalizeJid(threadID);
+      const gJid = String(threadID || "").trim();
       const target = normalizeJid(userId || api.getCurrentUserID());
       try {
         await sock.groupParticipantsUpdate(gJid, [target], "remove");
@@ -867,7 +999,7 @@ async function startBot() {
 
   sock.ev.on("group-participants.update", async (update) => {
     try {
-      const threadID = normalizeJid(update?.id || "");
+      const threadID = String(update?.id || "").trim();
       if (!threadID || !threadID.endsWith("@g.us")) return;
       if (update?.action !== "add") return;
 
@@ -889,12 +1021,23 @@ async function startBot() {
 
       const addedParticipants = [];
       for (const p of participants) {
-        const normJid = normalizeJid(typeof p === "string" ? p : p?.id || "");
-        const digits = extractDigits(normJid);
-        const fullName = await usersData.getName(digits);
+        const rawEntry =
+          typeof p === "string"
+            ? p
+            : p?.id || p?.jid || p?.lid || p?.phoneNumber || "";
+        const cleanRaw = String(rawEntry || "").trim();
+        const digits = extractDigits(cleanRaw);
+        const savedName = digits ? await usersData.getName(digits) : "";
+        const fullName =
+          p?.name ||
+          p?.notify ||
+          (savedName && savedName !== digits ? savedName : "") ||
+          digits ||
+          "Member";
+
         addedParticipants.push({
-          userFbId: normJid,
-          fullName: fullName || digits || "Member"
+          userFbId: cleanRaw || normalizeJid(digits),
+          fullName
         });
       }
 
@@ -903,7 +1046,7 @@ async function startBot() {
         logMessageType: "log:subscribe",
         threadID,
         threadName,
-        senderID: normalizeJid(update.author || ""),
+        senderID: String(update.author || "").trim(),
         logMessageData: {
           addedParticipants
         }
@@ -918,23 +1061,31 @@ async function startBot() {
         }
       };
 
-      for (const [evName, evMod] of eventsMap.entries()) {
-        const ctx = {
-          api,
-          sock,
-          event,
-          message,
-          threadsData,
-          usersData,
-          getLang(key) {
-            return evMod?.langs?.en?.[key] ?? key;
+      let ranExternalWelcome = false;
+      for (const [, evMod] of eventsMap.entries()) {
+        if (String(evMod?.config?.name || "").toLowerCase() === "welcome") {
+          ranExternalWelcome = true;
+          const ctx = {
+            api,
+            sock,
+            event,
+            message,
+            threadsData,
+            usersData,
+            getLang(key) {
+              return evMod?.langs?.en?.[key] ?? key;
+            }
+          };
+          if (typeof evMod.onEvent === "function") {
+            await evMod.onEvent(ctx);
+          } else if (typeof evMod.onStart === "function") {
+            await evMod.onStart(ctx);
           }
-        };
-        if (typeof evMod.onEvent === "function") {
-          await evMod.onEvent(ctx);
-        } else if (typeof evMod.onStart === "function") {
-          await evMod.onStart(ctx);
         }
+      }
+
+      if (!ranExternalWelcome) {
+        await handleDefaultWelcome({ threadsData, event, api });
       }
     } catch (err) {
       console.error("[GROUP_PARTICIPANTS_ERROR]:", err.message);
@@ -947,7 +1098,7 @@ async function startBot() {
     if (!targetKey || !targetKey.id) return false;
     if (emoji !== "😡") return false;
 
-    const remoteJid = normalizeJid(targetKey.remoteJid || "");
+    const remoteJid = String(targetKey.remoteJid || "").trim();
     if (!remoteJid) return false;
 
     const isBotMessage = Boolean(targetKey.fromMe) || botSentMsgIds.has(String(targetKey.id));
@@ -990,7 +1141,7 @@ async function startBot() {
           }
         }
 
-        const remoteJid = normalizeJid(key.remoteJid || "");
+        const remoteJid = String(key.remoteJid || "").trim();
         if (!remoteJid || remoteJid === "status@broadcast") continue;
 
         const protocolMsg = updateData.message?.protocolMessage;
@@ -1006,7 +1157,7 @@ async function startBot() {
         const senderRaw = remoteJid.endsWith("@g.us")
           ? key.participant || protocolMsg?.key?.participant || ""
           : remoteJid;
-        const senderID = normalizeJid(senderRaw);
+        const senderID = String(senderRaw || "").trim();
 
         const event = {
           type: "message_unsend",
@@ -1087,14 +1238,14 @@ async function startBot() {
         const messageID = String(rawMsg.key?.id || "").trim();
         if (messageID && markMessageProcessed(messageID)) continue;
 
-        const remoteJid = normalizeJid(rawMsg.key?.remoteJid || "");
+        const remoteJid = String(rawMsg.key?.remoteJid || "").trim();
         if (!remoteJid || remoteJid === "status@broadcast") continue;
 
         const isGroup = remoteJid.endsWith("@g.us");
         const senderRaw = isGroup
           ? rawMsg.key?.participant || global.GoatBot.botID || ""
           : remoteJid;
-        const senderID = normalizeJid(senderRaw);
+        const senderID = String(senderRaw || "").trim();
         const mentions = getMentionsMap(rawMsg);
         const messageReply = getReplyContext(rawMsg);
 
