@@ -61,6 +61,7 @@ const DEFAULT_CONFIG = {
   prefix: "/",
   PREFIX: "/",
   adminNumbers: ["8801940984562"],
+  adminLids: [],
   botName: "Siyamvirus Bot",
   trackedCommands: SAVED_COMMANDS
 };
@@ -74,6 +75,9 @@ if (fs.existsSync(CONFIG_FILE)) {
       ...loaded,
       adminNumbers: Array.from(
         new Set([...(DEFAULT_CONFIG.adminNumbers || []), ...(loaded.adminNumbers || [])])
+      ),
+      adminLids: Array.from(
+        new Set([...(DEFAULT_CONFIG.adminLids || []), ...(loaded.adminLids || [])])
       ),
       trackedCommands: SAVED_COMMANDS
     };
@@ -558,15 +562,36 @@ function createApiWrapper(sock) {
 
 function getUserRole(senderJid, rawMsg = null) {
   const admins = (botConfig.adminNumbers || []).map(extractDigits);
-  const candidates = [
-    extractDigits(senderJid),
-    extractDigits(rawMsg?.key?.participant || ""),
-    extractDigits(rawMsg?.key?.participantAlt || ""),
-    extractDigits(rawMsg?.key?.remoteJidAlt || ""),
-    extractDigits(rawMsg?.key?.remoteJid || "")
+  const adminLids = (botConfig.adminLids || []).map((x) => String(x || "").trim());
+
+  const senderDigits = extractDigits(senderJid);
+  const participantDigits = extractDigits(rawMsg?.key?.participant || "");
+  const participantAltDigits = extractDigits(rawMsg?.key?.participantAlt || "");
+  const remoteAltDigits = extractDigits(rawMsg?.key?.remoteJidAlt || "");
+  const remoteDigits = !rawMsg?.key?.remoteJid?.endsWith("@g.us")
+    ? extractDigits(rawMsg?.key?.remoteJid || "")
+    : "";
+
+  const matchedNumber = [
+    senderDigits,
+    participantDigits,
+    participantAltDigits,
+    remoteAltDigits,
+    remoteDigits
+  ].some((d) => d && admins.includes(d));
+
+  if (matchedNumber) return 2;
+
+  const rawIds = [
+    String(senderJid || "").trim(),
+    String(rawMsg?.key?.participant || "").trim(),
+    String(rawMsg?.key?.participantAlt || "").trim()
   ].filter(Boolean);
 
-  return candidates.some((d) => admins.includes(d)) ? 2 : 0;
+  const matchedLid = rawIds.some((id) => adminLids.includes(id));
+  if (matchedLid) return 2;
+
+  return 0;
 }
 
 async function startBot() {
