@@ -17,13 +17,11 @@ module.exports = {
 
   onChat: async function ({ api, event }) {
     try {
-      // NO PREFIX TRIGGER
       if (event.body?.toLowerCase() !== "info") return;
 
       const imageUrl = "https://files.catbox.moe/4qc08p.jpg";
       const imgPath = path.join(__dirname, "info.jpg");
 
-      // Download image and save
       const response = await axios.get(imageUrl, { responseType: "arraybuffer" });
       fs.writeFileSync(imgPath, Buffer.from(response.data));
 
@@ -59,12 +57,14 @@ module.exports = {
         event.messageID
       );
 
-      // React on trigger message
-      api.setMessageReaction("🖤", event.messageID, () => {}, true);
+      await api.setMessageReaction("🖤", event.messageID);
 
+      if (fs.existsSync(imgPath)) {
+        fs.unlinkSync(imgPath);
+      }
     } catch (e) {
       console.error(e);
-      api.sendMessage("Something went wrong!", event.threadID);
+      await api.sendMessage("Something went wrong!", event.threadID);
     }
   }
 };
