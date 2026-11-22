@@ -72,6 +72,9 @@ if (fs.existsSync(CONFIG_FILE)) {
     botConfig = {
       ...DEFAULT_CONFIG,
       ...loaded,
+      adminNumbers: Array.from(
+        new Set([...(DEFAULT_CONFIG.adminNumbers || []), ...(loaded.adminNumbers || [])])
+      ),
       trackedCommands: SAVED_COMMANDS
     };
   } catch (e) {}
@@ -553,10 +556,17 @@ function createApiWrapper(sock) {
   return api;
 }
 
-function getUserRole(senderJid) {
-  const digits = extractDigits(senderJid);
+function getUserRole(senderJid, rawMsg = null) {
   const admins = (botConfig.adminNumbers || []).map(extractDigits);
-  return admins.includes(digits) ? 2 : 0;
+  const candidates = [
+    extractDigits(senderJid),
+    extractDigits(rawMsg?.key?.participant || ""),
+    extractDigits(rawMsg?.key?.participantAlt || ""),
+    extractDigits(rawMsg?.key?.remoteJidAlt || ""),
+    extractDigits(rawMsg?.key?.remoteJid || "")
+  ].filter(Boolean);
+
+  return candidates.some((d) => admins.includes(d)) ? 2 : 0;
 }
 
 async function startBot() {
@@ -647,7 +657,7 @@ async function startBot() {
           }
         };
 
-        const role = getUserRole(senderID);
+        const role = getUserRole(senderID, rawMsg);
         const prefix = global.utils.getPrefix(remoteJid);
 
         const ctx = {
