@@ -616,7 +616,7 @@ async function handleDefaultWelcome({ threadsData, event, api }) {
 }
 
 function getMessageText(msg) {
-  const m = msg?.message;
+  const m = msg && msg.message ? msg.message : null;
   if (!m) return "";
   return (
     m.conversation ||
@@ -986,7 +986,7 @@ function isTemporaryAdmin(candidates = []) {
 }
 
 function getUserRole(senderJid, rawMsg = null) {
-  if (rawMsg?.key?.fromMe) return 2;
+  if (rawMsg && rawMsg.key && rawMsg.key.fromMe) return 2;
 
   adminConfig = loadAdminConfig();
   if (global.GoatBot) {
@@ -1006,9 +1006,10 @@ function getUserRole(senderJid, rawMsg = null) {
   const participantDigits = extractDigits(rawMsg?.key?.participant || "");
   const participantAltDigits = extractDigits(rawMsg?.key?.participantAlt || "");
   const remoteAltDigits = extractDigits(rawMsg?.key?.remoteJidAlt || "");
-  const remoteDigits = !rawMsg?.key?.remoteJid?.endsWith("@g.us")
-    ? extractDigits(rawMsg?.key?.remoteJid || "")
-    : "";
+  const remoteDigits =
+    rawMsg?.key?.remoteJid && !String(rawMsg.key.remoteJid).endsWith("@g.us")
+      ? extractDigits(rawMsg.key.remoteJid)
+      : "";
 
   const candidateDigits = [
     senderDigits,
@@ -1234,8 +1235,8 @@ async function startBot() {
 
     for (const upd of updates) {
       try {
-        const key = upd?.key;
-        const updateData = upd?.update;
+        const key = upd && upd.key ? upd.key : null;
+        const updateData = upd && upd.update ? upd.update : null;
         if (!key || !updateData) continue;
 
         if (Array.isArray(updateData.reactions)) {
@@ -1315,11 +1316,11 @@ async function startBot() {
 
     for (const rawMsg of messages) {
       try {
-        if (!rawMsg?.message) continue;
+        if (!rawMsg || !rawMsg.key || !rawMsg.message) continue;
 
         const body = getMessageText(rawMsg);
         const trimmedLower = String(body || "").trim().toLowerCase();
-        const isFromMe = Boolean(rawMsg.key?.fromMe);
+        const isFromMe = Boolean(rawMsg && rawMsg.key && rawMsg.key.fromMe);
         const rootActive = isRootModeActive();
 
         const allowedSelfCommands = [
