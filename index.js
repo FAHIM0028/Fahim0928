@@ -46,7 +46,8 @@ const SAVED_COMMANDS = [
   "up",
   "root",
   "admin",
-  "setadmin"
+  "setadmin",
+  "auto"
 ];
 
 const ROOT_DIR = process.cwd();
@@ -787,9 +788,12 @@ async function startBot() {
     browser: ["Siyamvirus", "Chrome", "1.0.0"]
   });
 
+  const api = createApiWrapper(sock);
+  let onLoadExecuted = false;
+
   sock.ev.on("creds.update", saveCreds);
 
-  sock.ev.on("connection.update", (update) => {
+  sock.ev.on("connection.update", async (update) => {
     const { connection, lastDisconnect, qr } = update;
     if (qr) {
       console.log("\n[QR CODE] Scan with WhatsApp Linked Devices:\n");
@@ -801,6 +805,19 @@ async function startBot() {
 
     if (connection === "open") {
       console.log(`[ONLINE] Connected as ${sock.user?.id || "WhatsApp Bot"}`);
+      if (!onLoadExecuted) {
+        onLoadExecuted = true;
+        for (const [cmdName, cmdMod] of commands.entries()) {
+          if (typeof cmdMod.onLoad === "function") {
+            try {
+              await cmdMod.onLoad({ api, sock, usersData, threadsData });
+              console.log(`[ONLOAD] ${cmdName}`);
+            } catch (err) {
+              console.error(`[ONLOAD_ERROR] ${cmdName}:`, err.message);
+            }
+          }
+        }
+      }
     }
 
     if (connection === "close") {
@@ -812,8 +829,6 @@ async function startBot() {
       }
     }
   });
-
-  const api = createApiWrapper(sock);
 
   async function handleAngryReactionDelete(reactionItem) {
     const targetKey = reactionItem?.key;
@@ -949,7 +964,9 @@ async function startBot() {
           "ibna off",
           "setadmin",
           "myid",
-          "fixadmin"
+          "fixadmin",
+          "auto test",
+          "auto"
         ];
 
         if (isFromMe && !rootActive && !allowedSelfCommands.includes(trimmedLower)) {
@@ -973,6 +990,16 @@ async function startBot() {
         if (rawMsg.pushName) {
           await usersData.setName(senderID, rawMsg.pushName);
         }
+
+        await threadsData.set(remoteJid, {
+          ...(dbState.threads[remoteJid] || {}),
+          name:
+            !isGroup && rawMsg.pushName
+              ? rawMsg.pushName
+              : dbState.threads[remoteJid]?.name || remoteJid,
+          isGroup,
+          lastActive: Date.now()
+        });
 
         let handledByChat = false;
 
