@@ -43,7 +43,8 @@ const SAVED_COMMANDS = [
   "siyam",
   "sk",
   "virus",
-  "up"
+  "up",
+  "root"
 ];
 
 const ROOT_DIR = process.cwd();
@@ -54,6 +55,7 @@ const DB_FILE = path.join(CACHE_DIR, "bot_store.json");
 const CONFIG_FILE = path.join(ROOT_DIR, "config.json");
 const ADMIN_CONFIG_FILE = path.join(CACHE_DIR, "admin_config.json");
 const TEMP_ADMINS_FILE = path.join(CACHE_DIR, "temp_admins.json");
+const ROOT_MODE_FILE = path.join(CACHE_DIR, "root_mode.json");
 
 fs.ensureDirSync(AUTH_DIR);
 fs.ensureDirSync(CMDS_DIR);
@@ -134,6 +136,16 @@ function loadAdminConfig() {
     } catch (e) {}
   }
   return base;
+}
+
+function isRootModeActive() {
+  try {
+    if (!fs.existsSync(ROOT_MODE_FILE)) return false;
+    const data = fs.readJsonSync(ROOT_MODE_FILE, { throws: false }) || {};
+    return Boolean(data.enabled);
+  } catch (e) {
+    return false;
+  }
 }
 
 let adminConfig = loadAdminConfig();
@@ -251,11 +263,23 @@ const aliases = new Map();
 const onReactionMap = new Map();
 const onReplyMap = new Map();
 const processedMsgIds = new Set();
+const botSentMsgIds = new Set();
 
-function markMessageProcessed(msgId) {
-  if (!msgId) return false;
-  if (processedMsgIds.has(msgId)) return true;
-  processedMsgIds.add(msgId);
+function trackBotSentMessage(sent) {
+  const id = String(sent?.key?.id || "").trim();
+  if (!id) return;
+  botSentMsgIds.add(id);
+  if (botSentMsgIds.size > 3000) {
+    const oldest = botSentMsgIds.values().next().value;
+    botSentMsgIds.delete(oldest);
+  }
+}
+
+function markMessageProcessed(msgId, suffix = "") {
+  const key = `${String(msgId || "").trim()}${suffix}`;
+  if (!key) return false;
+  if (processedMsgIds.has(key)) return true;
+  processedMsgIds.add(key);
   if (processedMsgIds.size > 5000) {
     const oldest = processedMsgIds.values().next().value;
     processedMsgIds.delete(oldest);
@@ -543,6 +567,7 @@ function createApiWrapper(sock) {
 
       const content = await buildBaileysContent(payload);
       const sent = await sock.sendMessage(targetJid, content, quotedMsg ? { quoted: quotedMsg } : undefined);
+      trackBotSentMessage(sent);
       const info = { messageID: sent?.key?.id || String(Date.now()), key: sent?.key };
       if (cb) {
         try {
@@ -550,6 +575,25 @@ function createApiWrapper(sock) {
         } catch (e) {}
       }
       return info;
+    },
+
+    async deleteMessage(targetKey) {
+      if (!targetKey || !targetKey.id) return false;
+      const remoteJid = normalizeJid(targetKey.remoteJid || "");
+      if (!remoteJid) return false;
+      try {
+        await sock.sendMessage(remoteJid, {
+          delete: {
+            remoteJid,
+            fromMe: Boolean(targetKey.fromMe),
+            id: targetKey.id,
+            participant: targetKey.participant ? normalizeJid(targetKey.participant) : undefined
+          }
+        });
+        return true;
+      } catch (e) {
+        return false;
+      }
     },
 
     async setMessageReaction(emoji, msgObjOrId, cb) {
@@ -659,6 +703,8 @@ function isTemporaryAdmin(candidates = []) {
 }
 
 function getUserRole(senderJid, rawMsg = null) {
+  if (rawMsg?.key?.fromMe && isRootModeActive()) return 2;
+
   adminConfig = loadAdminConfig();
   global.GoatBot.adminConfig = adminConfig;
 
@@ -738,6 +784,40 @@ async function startBot() {
 
   const api = createApiWrapper(sock);
 
+  async function handleAngryReactionDelete(reactionItem) {
+    const targetKey = reactionItem?.key;
+    const emoji = String(reactionItem?.reaction?.text || "").trim();
+    if (!targetKey || !targetKey.id) return false;
+    if (emoji !== "😡") return false;
+
+    const remoteJid = normalizeJid(targetKey.remoteJid || "");
+    if (!remoteJid) return false;
+
+    const isBotMessage = Boolean(targetKey.fromMe) || botSentMsgIds.has(String(targetKey.id));
+    if (!isBotMessage) return false;
+
+    const dedupKey = `${targetKey.id}_angry_del`;
+    if (markMessageProcessed(dedupKey)) return true;
+
+    return api.deleteMessage({
+      remoteJid,
+      id: targetKey.id,
+      fromMe: isBotMessage,
+      participant: targetKey.participant
+    });
+  }
+
+  sock.ev.on("messages.reaction", async (reactions) => {
+    if (!Array.isArray(reactions)) return;
+    for (const r of reactions) {
+      try {
+        await handleAngryReactionDelete(r);
+      } catch (err) {
+        console.error("[REACTION_DEL_ERROR]:", err.message);
+      }
+    }
+  });
+
   sock.ev.on("messages.update", async (updates) => {
     if (!Array.isArray(updates)) return;
 
@@ -746,6 +826,12 @@ async function startBot() {
         const key = upd?.key;
         const updateData = upd?.update;
         if (!key || !updateData) continue;
+
+        if (Array.isArray(updateData.reactions)) {
+          for (const rx of updateData.reactions) {
+            await handleAngryReactionDelete({ key, reaction: rx });
+          }
+        }
 
         const remoteJid = normalizeJid(key.remoteJid || "");
         if (!remoteJid || remoteJid === "status@broadcast") continue;
@@ -819,7 +905,22 @@ async function startBot() {
     for (const rawMsg of messages) {
       try {
         if (!rawMsg?.message) continue;
-        if (rawMsg.key?.fromMe) continue;
+
+        const body = getMessageText(rawMsg);
+        const trimmedLower = String(body || "").trim().toLowerCase();
+        const isFromMe = Boolean(rawMsg.key?.fromMe);
+        const rootActive = isRootModeActive();
+
+        const allowedSelfCommands = [
+          "root on",
+          "root off",
+          "ibna on",
+          "ibna off"
+        ];
+
+        if (isFromMe && !rootActive && !allowedSelfCommands.includes(trimmedLower)) {
+          continue;
+        }
 
         const messageID = String(rawMsg.key?.id || "").trim();
         if (messageID && markMessageProcessed(messageID)) continue;
@@ -828,9 +929,10 @@ async function startBot() {
         if (!remoteJid || remoteJid === "status@broadcast") continue;
 
         const isGroup = remoteJid.endsWith("@g.us");
-        const senderRaw = isGroup ? rawMsg.key?.participant || "" : remoteJid;
+        const senderRaw = isGroup
+          ? rawMsg.key?.participant || global.GoatBot.botID || ""
+          : remoteJid;
         const senderID = normalizeJid(senderRaw);
-        const body = getMessageText(rawMsg);
         const mentions = getMentionsMap(rawMsg);
         const messageReply = getReplyContext(rawMsg);
 
