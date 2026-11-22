@@ -766,50 +766,60 @@ async function buildBaileysContent(payload, mentionsMap = {}) {
     if (attInput) {
       const list = Array.isArray(attInput) ? attInput : [attInput];
       for (const item of list) {
+        const wantsAudio =
+          payload.isAudio === true || payload.type === "audio" || isAudioHint(item);
         const buf = await resolveAttachmentBuffer(item);
-        if (buf && buf.length > 0) {
-          if (payload.isAudio === true || payload.type === "audio" || isAudioHint(item)) {
-            const isOgg = String(typeof item === "string" ? item : item?.path || "")
-              .toLowerCase()
-              .endsWith(".ogg");
-            return {
-              audio: buf,
-              mimetype: isOgg ? "audio/ogg; codecs=opus" : "audio/mpeg",
-              ptt: false,
-              ...(allMentions.length ? { mentions: allMentions } : {})
-            };
+        if (!buf || buf.length === 0) {
+          if (wantsAudio) {
+            console.error(
+              "[MISSING_AUDIO_BUFFER]:",
+              typeof item === "string" ? item : item?.path || "stream/buffer"
+            );
           }
+          continue;
+        }
 
-          const itemStr = typeof item === "string" ? item.toLowerCase() : "";
-          const pathStr = typeof item?.path === "string" ? item.path.toLowerCase() : "";
-          const isVideo =
-            payload.isVideo === true ||
-            payload.type === "video" ||
-            itemStr.includes(".mp4") ||
-            itemStr.includes(".mov") ||
-            itemStr.includes(".mkv") ||
-            itemStr.includes("video") ||
-            pathStr.includes(".mp4") ||
-            pathStr.includes(".mov") ||
-            pathStr.includes(".mkv") ||
-            Boolean(item?.videoMessage) ||
-            isVideoBuffer(buf);
-
-          if (isVideo) {
-            return {
-              video: buf,
-              mimetype: "video/mp4",
-              gifPlayback: false,
-              caption: text || undefined,
-              ...(allMentions.length ? { mentions: allMentions } : {})
-            };
-          }
+        if (wantsAudio) {
+          const isOgg = String(typeof item === "string" ? item : item?.path || "")
+            .toLowerCase()
+            .endsWith(".ogg");
           return {
-            image: buf,
+            audio: buf,
+            mimetype: isOgg ? "audio/ogg; codecs=opus" : "audio/mpeg",
+            ptt: false,
+            ...(allMentions.length ? { mentions: allMentions } : {})
+          };
+        }
+
+        const itemStr = typeof item === "string" ? item.toLowerCase() : "";
+        const pathStr = typeof item?.path === "string" ? item.path.toLowerCase() : "";
+        const isVideo =
+          payload.isVideo === true ||
+          payload.type === "video" ||
+          itemStr.includes(".mp4") ||
+          itemStr.includes(".mov") ||
+          itemStr.includes(".mkv") ||
+          itemStr.includes("video") ||
+          pathStr.includes(".mp4") ||
+          pathStr.includes(".mov") ||
+          pathStr.includes(".mkv") ||
+          Boolean(item?.videoMessage) ||
+          isVideoBuffer(buf);
+
+        if (isVideo) {
+          return {
+            video: buf,
+            mimetype: "video/mp4",
+            gifPlayback: false,
             caption: text || undefined,
             ...(allMentions.length ? { mentions: allMentions } : {})
           };
         }
+        return {
+          image: buf,
+          caption: text || undefined,
+          ...(allMentions.length ? { mentions: allMentions } : {})
+        };
       }
     }
 
