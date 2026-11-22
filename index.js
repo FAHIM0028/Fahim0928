@@ -19,6 +19,39 @@ const loadHandlers = [];
 const replyHandlers = new Map();
 const reactionHandlers = new Map();
 
+process.on("unhandledRejection", (err) => {
+  console.error(`UnhandledRejection (${OWNER}):`, err?.message || err);
+});
+
+process.on("uncaughtException", (err) => {
+  const msg = String(err?.message || err || "");
+  if (
+    msg.includes("MessageCounterError") ||
+    msg.includes("Failed to decrypt") ||
+    msg.includes("Bad MAC")
+  ) {
+    console.warn(`Session warning ignored (${OWNER}): ${msg}`);
+    return;
+  }
+  console.error(`UncaughtException (${OWNER}):`, msg);
+});
+
+function getCurrentDhakaTime() {
+  return new Date().toLocaleTimeString("en-US", {
+    timeZone: "Asia/Dhaka",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: true
+  });
+}
+
+function appendTime(text) {
+  const clean = String(text || "").trim();
+  if (!clean) return "";
+  return `${clean}\n\n🕒 Time: ${getCurrentDhakaTime()}`;
+}
+
 global.GoatBot = global.GoatBot || {};
 global.GoatBot.commands = commands;
 global.GoatBot.aliases = aliasesMap;
@@ -187,9 +220,10 @@ function buildApi(sock, msg) {
       let sent = null;
 
       if (typeof body === "string") {
-        sent = await sock.sendMessage(target, { text: body }, sendOpts);
+        sent = await sock.sendMessage(target, { text: appendTime(body) }, sendOpts);
       } else if (body && typeof body === "object") {
-        const caption = body.body ? String(body.body) : "";
+        const rawCaption = body.body ? String(body.body) : "";
+        const timedCaption = rawCaption ? appendTime(rawCaption) : "";
         const mentions = Array.isArray(body.mentions)
           ? body.mentions.map((m) => (typeof m === "string" ? m : m.id)).filter(Boolean)
           : undefined;
@@ -210,21 +244,29 @@ function buildApi(sock, msg) {
 
           if (mediaPayload) {
             const mediaContent = isVideo
-              ? { video: mediaPayload, caption: caption || undefined, ...(mentions ? { mentions } : {}) }
-              : { image: mediaPayload, caption: caption || undefined, ...(mentions ? { mentions } : {}) };
+              ? { video: mediaPayload, ...(mentions ? { mentions } : {}) }
+              : { image: mediaPayload, ...(mentions ? { mentions } : {}) };
 
+            // Video/Photo আগে পাঠানো হবে
             sent = await sock.sendMessage(target, mediaContent, sendOpts);
-          } else if (caption) {
+
+            // Text ও Time পরের মেসেজে আলাদাভাবে পাঠানো হবে
+            const nextText = timedCaption || `🕒 Time: ${getCurrentDhakaTime()}`;
+            sent = await sock.sendMessage(target, {
+              text: nextText,
+              ...(mentions ? { mentions } : {})
+            });
+          } else if (timedCaption) {
             sent = await sock.sendMessage(
               target,
-              { text: caption, ...(mentions ? { mentions } : {}) },
+              { text: timedCaption, ...(mentions ? { mentions } : {}) },
               sendOpts
             );
           }
-        } else if (caption) {
+        } else if (timedCaption) {
           sent = await sock.sendMessage(
             target,
-            { text: caption, ...(mentions ? { mentions } : {}) },
+            { text: timedCaption, ...(mentions ? { mentions } : {}) },
             sendOpts
           );
         }
@@ -304,181 +346,194 @@ function buildMessageHelper(api, event) {
   };
 }
 
+let isBooting = false;
+
 async function boot() {
-  commands.clear();
-  aliasesMap.clear();
-  chatHandlers.length = 0;
-  loadHandlers.length = 0;
+  if (isBooting) return;
+  isBooting = true;
 
-  loadCommands(path.join(__dirname, "cmds"));
-  loadCommands(path.join(__dirname, "scripts", "cmds"));
-  loadCommands(path.join(__dirname, "script", "cmd"));
+  try {
+    commands.clear();
+    aliasesMap.clear();
+    chatHandlers.length = 0;
+    loadHandlers.length = 0;
 
-  const { state, saveCreds } = await useMultiFileAuthState("./auth_info");
-  const sock = makeWASocket({
-    auth: state,
-    logger: pino({ level: "silent" })
-  });
+    loadCommands(path.join(__dirname, "cmds"));
+    loadCommands(path.join(__dirname, "scripts", "cmds"));
+    loadCommands(path.join(__dirname, "script", "cmd"));
 
-  sock.ev.on("creds.update", saveCreds);
+    const { state, saveCreds } = await useMultiFileAuthState("./auth_info");
+    const sock = makeWASocket({
+      auth: state,
+      logger: pino({ level: "silent" })
+    });
 
-  sock.ev.on("connection.update", async ({ connection, lastDisconnect, qr }) => {
-    if (qr) {
-      qrcode.generate(qr, { small: true });
-    }
-    if (connection === "close") {
-      const code = lastDisconnect?.error?.output?.statusCode;
-      if (code !== DisconnectReason.loggedOut) {
-        boot();
+    sock.ev.on("creds.update", saveCreds);
+
+    sock.ev.on("connection.update", async ({ connection, lastDisconnect, qr }) => {
+      if (qr) {
+        qrcode.generate(qr, { small: true });
       }
-    } else if (connection === "open") {
-      console.log(`Connected | ${OWNER}`);
-      const baseApi = buildApi(sock, { key: { remoteJid: sock.user?.id || "" } });
-      for (const cmdObj of loadHandlers) {
-        try {
-          await cmdObj.onLoad({ api: baseApi });
-        } catch (err) {
-          console.error(`onLoad error (${OWNER}):`, err.message);
+      if (connection === "close") {
+        isBooting = false;
+        const code = lastDisconnect?.error?.output?.statusCode;
+        if (code !== DisconnectReason.loggedOut) {
+          setTimeout(() => boot(), 3000);
         }
-      }
-    }
-  });
-
-  sock.ev.on("messages.upsert", async ({ messages, type }) => {
-    if (type !== "notify") return;
-    const msg = messages[0];
-    if (!msg.message || msg.key.fromMe) return;
-
-    const threadID = msg.key.remoteJid;
-    const senderID = msg.key.participant || msg.key.remoteJid;
-    const rawText = (
-      msg.message.conversation ||
-      msg.message.extendedTextMessage?.text ||
-      ""
-    ).trim();
-
-    if (!rawText) return;
-
-    const api = buildApi(sock, msg);
-    const activePrefix = global.utils.getPrefix(threadID);
-
-    const quotedId = msg.message?.extendedTextMessage?.contextInfo?.stanzaId;
-    if (quotedId && replyHandlers.has(quotedId)) {
-      const replyData = replyHandlers.get(quotedId);
-      const targetCmdName = replyData.commandName || replyData.name;
-      const targetCmd = commands.get(targetCmdName);
-      if (targetCmd && typeof targetCmd.onReply === "function") {
-        const event = buildEvent(msg, rawText, rawText.split(/\s+/), senderID, threadID, api);
-        const message = buildMessageHelper(api, event);
-        try {
-          await targetCmd.onReply({
-            api,
-            event,
-            message,
-            Reply: replyData,
-            usersData,
-            threadsData
-          });
-          return;
-        } catch (err) {
-          await sock.sendMessage(threadID, { text: `Error: ${err.message}` });
-          return;
-        }
-      }
-    }
-
-    if (rawText.length <= 3 && reactionHandlers.size > 0) {
-      for (const [keyId, reactData] of reactionHandlers.entries()) {
-        const targetCmd = commands.get(reactData.commandName);
-        if (targetCmd && typeof targetCmd.onReaction === "function") {
-          const event = {
-            ...buildEvent(msg, rawText, [], senderID, threadID, api),
-            userID: senderID,
-            reaction: rawText,
-            messageID: keyId
-          };
-          const message = buildMessageHelper(api, event);
-          reactionHandlers.delete(keyId);
+      } else if (connection === "open") {
+        isBooting = false;
+        console.log(`Connected | ${OWNER}`);
+        const baseApi = buildApi(sock, { key: { remoteJid: sock.user?.id || "" } });
+        for (const cmdObj of loadHandlers) {
           try {
-            await targetCmd.onReaction({
+            await cmdObj.onLoad({ api: baseApi });
+          } catch (err) {
+            console.error(`onLoad error (${OWNER}):`, err.message);
+          }
+        }
+      }
+    });
+
+    sock.ev.on("messages.upsert", async ({ messages, type }) => {
+      if (type !== "notify") return;
+      const msg = messages?.[0];
+      if (!msg?.message || msg.key?.fromMe) return;
+
+      const threadID = msg.key.remoteJid;
+      const senderID = msg.key.participant || msg.key.remoteJid;
+      const rawText = (
+        msg.message.conversation ||
+        msg.message.extendedTextMessage?.text ||
+        ""
+      ).trim();
+
+      if (!rawText) return;
+
+      const api = buildApi(sock, msg);
+      const activePrefix = global.utils.getPrefix(threadID);
+
+      const quotedId = msg.message?.extendedTextMessage?.contextInfo?.stanzaId;
+      if (quotedId && replyHandlers.has(quotedId)) {
+        const replyData = replyHandlers.get(quotedId);
+        const targetCmdName = replyData.commandName || replyData.name;
+        const targetCmd = commands.get(targetCmdName);
+        if (targetCmd && typeof targetCmd.onReply === "function") {
+          const event = buildEvent(msg, rawText, rawText.split(/\s+/), senderID, threadID, api);
+          const message = buildMessageHelper(api, event);
+          try {
+            await targetCmd.onReply({
               api,
               event,
               message,
-              Reaction: reactData,
+              Reply: replyData,
               usersData,
               threadsData
             });
             return;
           } catch (err) {
-            await sock.sendMessage(threadID, { text: `Error: ${err.message}` });
+            await sock.sendMessage(threadID, { text: appendTime(`Error: ${err.message}`) });
             return;
           }
         }
       }
-    }
 
-    if (!rawText.startsWith(activePrefix)) {
-      const event = buildEvent(msg, rawText, [], senderID, threadID, api);
-      const message = buildMessageHelper(api, event);
-      const getLang = (key, ...vals) => {
-        let s = key;
-        vals.forEach((v, idx) => {
-          s = s.replace(`%${idx + 1}`, v);
-        });
-        return s;
-      };
-      for (const cmdObj of chatHandlers) {
-        try {
-          await cmdObj.onChat({ api, event, message, args: [], usersData, threadsData, getLang });
-        } catch (err) {
-          console.error(`onChat error (${OWNER}):`, err.message);
+      if (rawText.length <= 3 && reactionHandlers.size > 0) {
+        for (const [keyId, reactData] of reactionHandlers.entries()) {
+          const targetCmd = commands.get(reactData.commandName);
+          if (targetCmd && typeof targetCmd.onReaction === "function") {
+            const event = {
+              ...buildEvent(msg, rawText, [], senderID, threadID, api),
+              userID: senderID,
+              reaction: rawText,
+              messageID: keyId
+            };
+            const message = buildMessageHelper(api, event);
+            reactionHandlers.delete(keyId);
+            try {
+              await targetCmd.onReaction({
+                api,
+                event,
+                message,
+                Reaction: reactData,
+                usersData,
+                threadsData
+              });
+              return;
+            } catch (err) {
+              await sock.sendMessage(threadID, { text: appendTime(`Error: ${err.message}`) });
+              return;
+            }
+          }
         }
       }
-      return;
-    }
 
-    const parts = rawText.slice(activePrefix.length).trim().split(/\s+/);
-    const rawCmdName = parts.shift()?.toLowerCase();
-    if (!rawCmdName) return;
+      if (!rawText.startsWith(activePrefix)) {
+        const event = buildEvent(msg, rawText, [], senderID, threadID, api);
+        const message = buildMessageHelper(api, event);
+        const getLang = (key, ...vals) => {
+          let s = key;
+          vals.forEach((v, idx) => {
+            s = s.replace(`%${idx + 1}`, v);
+          });
+          return s;
+        };
+        for (const cmdObj of chatHandlers) {
+          try {
+            await cmdObj.onChat({ api, event, message, args: [], usersData, threadsData, getLang });
+          } catch (err) {
+            console.error(`onChat error (${OWNER}):`, err.message);
+          }
+        }
+        return;
+      }
 
-    const resolvedName = commands.has(rawCmdName)
-      ? rawCmdName
-      : aliasesMap.get(rawCmdName);
+      const parts = rawText.slice(activePrefix.length).trim().split(/\s+/);
+      const rawCmdName = parts.shift()?.toLowerCase();
+      if (!rawCmdName) return;
 
-    if (!resolvedName) return;
-    const cmdObj = commands.get(resolvedName);
-    if (!cmdObj || typeof cmdObj.onStart !== "function") return;
+      const resolvedName = commands.has(rawCmdName)
+        ? rawCmdName
+        : aliasesMap.get(rawCmdName);
 
-    const event = buildEvent(msg, rawText, parts, senderID, threadID, api);
-    const message = buildMessageHelper(api, event);
-    const role = 2;
-    const getLang = (key, ...vals) => {
-      const langPack = cmdObj.langs?.en || cmdObj.langs?.bn || {};
-      let template = langPack[key] || key;
-      vals.forEach((v, idx) => {
-        template = template.replace(`%${idx + 1}`, v);
-      });
-      return template;
-    };
+      if (!resolvedName) return;
+      const cmdObj = commands.get(resolvedName);
+      if (!cmdObj || typeof cmdObj.onStart !== "function") return;
 
-    try {
-      await cmdObj.onStart({
-        api,
-        event,
-        message,
-        args: parts,
-        usersData,
-        threadsData,
-        role,
-        commandName: resolvedName,
-        getLang
-      });
-    } catch (err) {
-      await sock.sendMessage(threadID, {
-        text: `Error: ${err.message}\nBy ${OWNER}`
-      });
-    }
-  });
+      const event = buildEvent(msg, rawText, parts, senderID, threadID, api);
+      const message = buildMessageHelper(api, event);
+      const role = 2;
+      const getLang = (key, ...vals) => {
+        const langPack = cmdObj.langs?.en || cmdObj.langs?.bn || {};
+        let template = langPack[key] || key;
+        vals.forEach((v, idx) => {
+          template = template.replace(`%${idx + 1}`, v);
+        });
+        return template;
+      };
+
+      try {
+        await cmdObj.onStart({
+          api,
+          event,
+          message,
+          args: parts,
+          usersData,
+          threadsData,
+          role,
+          commandName: resolvedName,
+          getLang
+        });
+      } catch (err) {
+        await sock.sendMessage(threadID, {
+          text: appendTime(`Error: ${err.message}\nBy ${OWNER}`)
+        });
+      }
+    });
+  } catch (e) {
+    isBooting = false;
+    console.error(`Boot error (${OWNER}):`, e.message);
+    setTimeout(() => boot(), 3000);
+  }
 }
 
 boot();
