@@ -1,6 +1,7 @@
+"use strict";
+
 const fs = require("fs-extra");
 const path = require("path");
-const axios = require("axios");
 const crypto = require("crypto");
 
 const _cLock = Object.freeze({
@@ -19,7 +20,7 @@ const _cLock = Object.freeze({
   }
 });
 
-const storeDir = path.join(__dirname, "cache");
+const storeDir = path.join(process.cwd(), "cache");
 const statusFile = path.join(storeDir, "ibna_status.json");
 const msgMap = new Map();
 
@@ -38,19 +39,20 @@ function getEnabledThreads() {
 
 function setThreadState(threadID, active) {
   const list = new Set(getEnabledThreads());
-  const tid = String(threadID);
+  const tid = String(threadID || "").trim();
+  if (!tid) return;
   if (active) list.add(tid);
   else list.delete(tid);
   fs.writeJsonSync(statusFile, { enabledThreads: [...list] }, { spaces: 2 });
 }
 
 function isThreadActive(threadID) {
-  return getEnabledThreads().includes(String(threadID));
+  return getEnabledThreads().includes(String(threadID || "").trim());
 }
 
 function storeIncomingMessage(event) {
   if (!event || !event.messageID) return;
-  if (msgMap.size > 1500) {
+  if (msgMap.size > 2000) {
     const oldestKey = msgMap.keys().next().value;
     if (oldestKey) msgMap.delete(oldestKey);
   }
@@ -59,103 +61,59 @@ function storeIncomingMessage(event) {
     senderID: String(event.senderID || ""),
     threadID: String(event.threadID || ""),
     body: event.body || "",
-    attachments: Array.isArray(event.attachments)
-      ? event.attachments.map((att) => ({
-          type: att.type,
-          url: att.url || (att.payload && att.payload.url) || "",
-          stickerID: att.stickerID || (att.payload && att.payload.stickerID) || null
-        }))
-      : []
+    hasImage: Boolean(event.message?.imageMessage),
+    hasVideo: Boolean(event.message?.videoMessage),
+    hasSticker: Boolean(event.message?.stickerMessage)
   });
 }
 
 function isUnsentEvent(event) {
   if (!event) return false;
-  if (event.type === "message_unsend" || event.type === "message_delete" || event.type === "message_revoke") {
-    return Boolean(event.messageID);
-  }
-  if (event.logMessageType === "log:unsubscribe" && event.messageID) {
-    return true;
-  }
-  return false;
+  return (
+    event.type === "message_unsend" ||
+    event.type === "message_delete" ||
+    event.type === "message_revoke"
+  );
 }
 
 async function resolveUserName(api, uid) {
+  const clean = String(uid || "").split("@")[0].split(":")[0];
   try {
     if (global.usersData && typeof global.usersData.getName === "function") {
-      const n = await global.usersData.getName(uid);
-      if (n) return n;
+      const n = await global.usersData.getName(clean || uid);
+      if (n && n !== clean) return n;
     }
   } catch (e) {}
   try {
-    const info = await api.getUserInfo(uid);
-    if (info && info[uid] && info[uid].name) return info[uid].name;
+    if (uid) {
+      const info = await api.getUserInfo(uid);
+      if (info && info[uid] && info[uid].name) return info[uid].name;
+    }
   } catch (e) {}
-  return String(uid || "").split("@")[0] || `User (${uid})`;
-}
-
-async function downloadTempAttachments(attachments) {
-  const streams = [];
-  const tempPaths = [];
-  fs.ensureDirSync(storeDir);
-
-  for (let i = 0; i < attachments.length; i++) {
-    const att = attachments[i];
-    if (!att || !att.url) continue;
-    const ext = att.type === "sticker" || att.type === "photo" ? ".jpg" : ".bin";
-    const tempPath = path.join(storeDir, `unsent_${Date.now()}_${i}${ext}`);
-    try {
-      const res = await axios.get(att.url, { responseType: "arraybuffer", timeout: 15000 });
-      fs.writeFileSync(tempPath, Buffer.from(res.data));
-      tempPaths.push(tempPath);
-      streams.push(fs.createReadStream(tempPath));
-    } catch (e) {}
-  }
-
-  return { streams, tempPaths };
-}
-
-function cleanupTemp(tempPaths) {
-  for (const p of tempPaths) {
-    try {
-      if (fs.existsSync(p)) fs.unlinkSync(p);
-    } catch (e) {}
-  }
-}
-
-function buildMentionPayload(text, targetName, uid) {
-  if (!uid || !targetName) return undefined;
-  const fromIndex = text.indexOf(targetName);
-  if (fromIndex === -1) return undefined;
-  return [{
-    id: String(uid),
-    tag: targetName,
-    fromIndex
-  }];
+  return clean ? `@${clean}` : "Unknown User";
 }
 
 async function handleUnsentAlert({ api, event }) {
   const threadID = String(event.threadID || "");
-  if (!isThreadActive(threadID)) return;
+  if (!threadID || !isThreadActive(threadID)) return;
 
-  const targetMsgID = String(event.messageID || "");
+  const targetMsgID = String(event.targetMessageID || event.messageID || "");
   const saved = msgMap.get(targetMsgID);
   const offenderID = String(event.senderID || (saved && saved.senderID) || "");
   const thiefName = offenderID ? await resolveUserName(api, offenderID) : "Unknown User";
 
-  let contentPreview = "[Message was sent before bot cached it]";
+  let contentPreview = "[মেসেজটি বট ক্যাশ করার আগেই পাঠানো হয়েছিল]";
   if (saved) {
     if (saved.body && saved.body.trim()) {
       contentPreview = saved.body.trim();
-    } else if (saved.attachments && saved.attachments.length) {
-      const types = saved.attachments.map((a) => a.type || "file");
-      contentPreview = types.includes("sticker")
-        ? "[Sticker]"
-        : types.includes("photo")
-        ? "[Photo]"
-        : `[${types.join(", ")}]`;
+    } else if (saved.hasSticker) {
+      contentPreview = "[Sticker]";
+    } else if (saved.hasImage) {
+      contentPreview = "[Photo]";
+    } else if (saved.hasVideo) {
+      contentPreview = "[Video]";
     } else {
-      contentPreview = "[Empty / Media]";
+      contentPreview = "[Media / Empty]";
     }
   }
 
@@ -169,34 +127,17 @@ async function handleUnsentAlert({ api, event }) {
 📝 মেসেজ: ${contentPreview}
 ╰──────────────────╯`;
 
-  const mentions = buildMentionPayload(alertText, thiefName, offenderID);
+  const cleanDigits = offenderID.split("@")[0].split(":")[0].replace(/\D/g, "");
+  const mentionJid = cleanDigits ? `${cleanDigits}@s.whatsapp.net` : "";
+  const mentions =
+    mentionJid && alertText.includes(thiefName)
+      ? [{ id: mentionJid, tag: thiefName }]
+      : undefined;
 
-  let tempPaths = [];
-  try {
-    if (saved && Array.isArray(saved.attachments) && saved.attachments.length) {
-      const stickerAtt = saved.attachments.find((a) => a.type === "sticker" && a.stickerID);
-      if (stickerAtt && !saved.body) {
-        const msgObj = mentions ? { body: alertText, mentions } : alertText;
-        await api.sendMessage(msgObj, threadID);
-        await api.sendMessage({ sticker: stickerAtt.stickerID }, threadID);
-        return;
-      }
-
-      const mediaRes = await downloadTempAttachments(saved.attachments);
-      tempPaths = mediaRes.tempPaths;
-      if (mediaRes.streams.length) {
-        const payload = { body: alertText, attachment: mediaRes.streams };
-        if (mentions) payload.mentions = mentions;
-        await api.sendMessage(payload, threadID);
-        cleanupTemp(tempPaths);
-        return;
-      }
-    }
-
-    const finalMsg = mentions ? { body: alertText, mentions } : alertText;
-    await api.sendMessage(finalMsg, threadID);
-  } catch (err) {
-    cleanupTemp(tempPaths);
+  if (mentions) {
+    await api.sendMessage({ body: alertText, mentions }, threadID);
+  } else {
+    await api.sendMessage(alertText, threadID);
   }
 }
 
@@ -204,7 +145,7 @@ module.exports = {
   config: _cLock.guard({
     name: "ibna",
     aliases: [],
-    version: "1.4",
+    version: "1.5",
     author: "Siyamvirus",
     credit: "Siyamvirus",
     noPrefix: true,
@@ -212,7 +153,7 @@ module.exports = {
     role: 0,
     category: "box chat",
     guide: {
-      en: "Type 'ibna on' or 'ibna off' (no prefix) to toggle unsent catcher in the group."
+      en: "Type 'ibna on' or 'ibna off' in a chat/group to toggle unsent alert."
     }
   }),
 
@@ -233,7 +174,8 @@ module.exports = {
   onChat: async function ({ api, event }) {
     _cLock.guard(module.exports.config);
     if (isUnsentEvent(event)) {
-      return handleUnsentAlert({ api, event });
+      await handleUnsentAlert({ api, event });
+      return true;
     }
 
     const rawBody = (event?.body || "").trim();
@@ -241,22 +183,27 @@ module.exports = {
 
     if (lowerBody === "ibna on") {
       setThreadState(event.threadID, true);
-      return api.sendMessage("আদেশ গ্রহণ করলাম জাহাপানা বিজ্ঞানী সিয়াম স্যার 👀🚩", event.threadID, event.messageID);
+      await api.sendMessage("আদেশ গ্রহণ করলাম জাহাপানা বিজ্ঞানী সিয়াম স্যার 👀🚩", event.threadID, event.message);
+      return true;
     }
 
     if (lowerBody === "ibna off") {
       setThreadState(event.threadID, false);
-      return api.sendMessage("Oky my boss IBNA MOHAMMED SIYAM 🖤😌", event.threadID, event.messageID);
+      await api.sendMessage("Oky my boss IBNA MOHAMMED SIYAM 🖤😌", event.threadID, event.message);
+      return true;
     }
 
     storeIncomingMessage(event);
+    return false;
   },
 
   onEvent: async function ({ api, event }) {
     _cLock.guard(module.exports.config);
     if (isUnsentEvent(event)) {
-      return handleUnsentAlert({ api, event });
+      await handleUnsentAlert({ api, event });
+      return true;
     }
     storeIncomingMessage(event);
+    return false;
   }
 };
