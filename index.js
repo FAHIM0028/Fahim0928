@@ -15,11 +15,11 @@ const commands = new Map();
 const chatHandlers = [];
 
 const usersData = {
-  get: async () => ({ name: "User" })
+  get: async (id) => ({ id, name: "User" })
 };
 
 const threadsData = {
-  get: async () => ({})
+  get: async (id) => ({ id, settings: {}, data: {} })
 };
 
 async function streamToBuffer(stream) {
@@ -70,41 +70,79 @@ function loadCommands(dirPath) {
 }
 
 function buildApi(sock, msg) {
-  const reactFn = async (emoji, messageID, threadID) => {
-    const target = threadID || msg.key.remoteJid;
-    return await sock.sendMessage(target, {
-      react: { text: emoji, key: msg.key }
-    });
+  const reactFn = async (emoji, messageID, threadID, cb) => {
+    try {
+      const target = threadID || msg.key.remoteJid;
+      const res = await sock.sendMessage(target, {
+        react: { text: emoji, key: msg.key }
+      });
+      if (typeof cb === "function") cb(null, res);
+      return res;
+    } catch (err) {
+      if (typeof cb === "function") cb(err);
+    }
   };
 
   return {
-    sendMessage: async (body, threadID) => {
+    sendMessage: async (body, threadID, callbackOrReplyID, maybeCallback) => {
       const target = threadID || msg.key.remoteJid;
-      if (typeof body === "string") {
-        return await sock.sendMessage(target, { text: body });
-      }
-      if (body && typeof body === "object") {
-        const caption = body.body ? String(body.body) : "";
-        if (body.attachment) {
-          let imagePayload = null;
-          if (Buffer.isBuffer(body.attachment)) {
-            imagePayload = body.attachment;
-          } else if (typeof body.attachment === "string" && fs.existsSync(body.attachment)) {
-            imagePayload = fs.readFileSync(body.attachment);
-          } else if (body.attachment && typeof body.attachment[Symbol.asyncIterator] === "function") {
-            imagePayload = await streamToBuffer(body.attachment);
-          }
+      const quoteMsg = typeof callbackOrReplyID === "string" ? msg : null;
+      const cb =
+        typeof callbackOrReplyID === "function"
+          ? callbackOrReplyID
+          : typeof maybeCallback === "function"
+          ? maybeCallback
+          : null;
 
-          if (imagePayload) {
-            return await sock.sendMessage(target, {
-              image: imagePayload,
-              caption
-            });
+      try {
+        const sendOpts = quoteMsg ? { quoted: quoteMsg } : {};
+        let sent = null;
+
+        if (typeof body === "string") {
+          sent = await sock.sendMessage(target, { text: body }, sendOpts);
+        } else if (body && typeof body === "object") {
+          const caption = body.body ? String(body.body) : "";
+          if (body.attachment) {
+            let imagePayload = null;
+            if (Buffer.isBuffer(body.attachment)) {
+              imagePayload = body.attachment;
+            } else if (typeof body.attachment === "string" && fs.existsSync(body.attachment)) {
+              imagePayload = fs.readFileSync(body.attachment);
+            } else if (body.attachment && typeof body.attachment[Symbol.asyncIterator] === "function") {
+              imagePayload = await streamToBuffer(body.attachment);
+            }
+
+            if (imagePayload) {
+              sent = await sock.sendMessage(
+                target,
+                { image: imagePayload, caption },
+                sendOpts
+              );
+            }
+          } else if (caption) {
+            sent = await sock.sendMessage(target, { text: caption }, sendOpts);
           }
         }
-        if (caption) {
-          return await sock.sendMessage(target, { text: caption });
-        }
+
+        const formattedInfo = {
+          messageID: sent?.key?.id || "",
+          threadID: target
+        };
+        if (cb) cb(null, formattedInfo);
+        return formattedInfo;
+      } catch (err) {
+        if (cb) cb(err);
+      }
+    },
+    unsendMessage: async (messageID, cb) => {
+      try {
+        const res = await sock.sendMessage(msg.key.remoteJid, {
+          delete: msg.key
+        });
+        if (typeof cb === "function") cb(null, res);
+        return res;
+      } catch (err) {
+        if (typeof cb === "function") cb(err);
       }
     },
     setMessageReaction: reactFn,
@@ -113,13 +151,23 @@ function buildApi(sock, msg) {
 }
 
 function buildEvent(msg, body, args, senderID, threadID) {
+  const quotedText =
+    msg.message?.extendedTextMessage?.contextInfo?.quotedMessage?.conversation ||
+    msg.message?.extendedTextMessage?.contextInfo?.quotedMessage?.extendedTextMessage?.text ||
+    "";
+  const quotedSender =
+    msg.message?.extendedTextMessage?.contextInfo?.participant || "";
+
   return {
     threadID,
     senderID,
     body,
     args,
     messageID: msg.key.id,
-    isGroup: threadID.endsWith("@g.us")
+    isGroup: threadID.endsWith("@g.us"),
+    messageReply: quotedText
+      ? { body: quotedText, senderID: quotedSender }
+      : null
   };
 }
 
