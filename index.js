@@ -14,6 +14,9 @@ const OWNER = "Siyamvirus";
 const commands = new Map();
 const chatHandlers = [];
 
+global.GoatBot = global.GoatBot || {};
+global.GoatBot.onReply = global.GoatBot.onReply || new Map();
+
 const usersData = {
   get: async (id) => ({ id, name: "User" })
 };
@@ -83,56 +86,61 @@ function buildApi(sock, msg) {
     }
   };
 
-  return {
-    sendMessage: async (body, threadID, callbackOrReplyID, maybeCallback) => {
-      const target = threadID || msg.key.remoteJid;
-      const quoteMsg = typeof callbackOrReplyID === "string" ? msg : null;
-      const cb =
-        typeof callbackOrReplyID === "function"
-          ? callbackOrReplyID
-          : typeof maybeCallback === "function"
-          ? maybeCallback
-          : null;
+  const sendFn = async (body, threadID, callbackOrReplyID, maybeCallback) => {
+    const target = threadID || msg.key.remoteJid;
+    const quoteMsg = typeof callbackOrReplyID === "string" ? msg : null;
+    const cb =
+      typeof callbackOrReplyID === "function"
+        ? callbackOrReplyID
+        : typeof maybeCallback === "function"
+        ? maybeCallback
+        : null;
 
-      try {
-        const sendOpts = quoteMsg ? { quoted: quoteMsg } : {};
-        let sent = null;
+    try {
+      const sendOpts = quoteMsg ? { quoted: quoteMsg } : {};
+      let sent = null;
 
-        if (typeof body === "string") {
-          sent = await sock.sendMessage(target, { text: body }, sendOpts);
-        } else if (body && typeof body === "object") {
-          const caption = body.body ? String(body.body) : "";
-          if (body.attachment) {
-            let imagePayload = null;
-            if (Buffer.isBuffer(body.attachment)) {
-              imagePayload = body.attachment;
-            } else if (typeof body.attachment === "string" && fs.existsSync(body.attachment)) {
-              imagePayload = fs.readFileSync(body.attachment);
-            } else if (body.attachment && typeof body.attachment[Symbol.asyncIterator] === "function") {
-              imagePayload = await streamToBuffer(body.attachment);
-            }
-
-            if (imagePayload) {
-              sent = await sock.sendMessage(
-                target,
-                { image: imagePayload, caption },
-                sendOpts
-              );
-            }
-          } else if (caption) {
-            sent = await sock.sendMessage(target, { text: caption }, sendOpts);
+      if (typeof body === "string") {
+        sent = await sock.sendMessage(target, { text: body }, sendOpts);
+      } else if (body && typeof body === "object") {
+        const caption = body.body ? String(body.body) : "";
+        if (body.attachment) {
+          let imagePayload = null;
+          if (Buffer.isBuffer(body.attachment)) {
+            imagePayload = body.attachment;
+          } else if (typeof body.attachment === "string" && fs.existsSync(body.attachment)) {
+            imagePayload = fs.readFileSync(body.attachment);
+          } else if (body.attachment && typeof body.attachment[Symbol.asyncIterator] === "function") {
+            imagePayload = await streamToBuffer(body.attachment);
           }
-        }
 
-        const formattedInfo = {
-          messageID: sent?.key?.id || "",
-          threadID: target
-        };
-        if (cb) cb(null, formattedInfo);
-        return formattedInfo;
-      } catch (err) {
-        if (cb) cb(err);
+          if (imagePayload) {
+            sent = await sock.sendMessage(
+              target,
+              { image: imagePayload, caption },
+              sendOpts
+            );
+          }
+        } else if (caption) {
+          sent = await sock.sendMessage(target, { text: caption }, sendOpts);
+        }
       }
+
+      const formattedInfo = {
+        messageID: sent?.key?.id || "",
+        threadID: target
+      };
+      if (cb) cb(null, formattedInfo);
+      return formattedInfo;
+    } catch (err) {
+      if (cb) cb(err);
+    }
+  };
+
+  return {
+    sendMessage: sendFn,
+    reply: async (body, cb) => {
+      return await sendFn(body, msg.key.remoteJid, msg.key.id, cb);
     },
     unsendMessage: async (messageID, cb) => {
       try {
@@ -150,7 +158,7 @@ function buildApi(sock, msg) {
   };
 }
 
-function buildEvent(msg, body, args, senderID, threadID) {
+function buildEvent(msg, body, args, senderID, threadID, api) {
   const quotedText =
     msg.message?.extendedTextMessage?.contextInfo?.quotedMessage?.conversation ||
     msg.message?.extendedTextMessage?.contextInfo?.quotedMessage?.extendedTextMessage?.text ||
@@ -165,9 +173,19 @@ function buildEvent(msg, body, args, senderID, threadID) {
     args,
     messageID: msg.key.id,
     isGroup: threadID.endsWith("@g.us"),
+    reply: async (text, cb) => {
+      return await api.sendMessage(text, threadID, msg.key.id, cb);
+    },
     messageReply: quotedText
       ? { body: quotedText, senderID: quotedSender }
       : null
+  };
+}
+
+function buildMessageHelper(api, event) {
+  return {
+    send: (body, cb) => api.sendMessage(body, event.threadID, cb),
+    reply: (body, cb) => api.sendMessage(body, event.threadID, event.messageID, cb)
   };
 }
 
@@ -219,10 +237,11 @@ async function boot() {
     const api = buildApi(sock, msg);
 
     if (!rawText.startsWith(PREFIX)) {
-      const event = buildEvent(msg, rawText, [], senderID, threadID);
+      const event = buildEvent(msg, rawText, [], senderID, threadID, api);
+      const message = buildMessageHelper(api, event);
       for (const onChatFn of chatHandlers) {
         try {
-          await onChatFn({ api, event, args: [], usersData, threadsData });
+          await onChatFn({ api, event, message, args: [], usersData, threadsData });
         } catch (err) {
           console.error(`onChat error (${OWNER}):`, err.message);
         }
@@ -244,10 +263,11 @@ async function boot() {
     const handler = commands.get(cmdName);
     if (!handler) return;
 
-    const event = buildEvent(msg, rawText, parts, senderID, threadID);
+    const event = buildEvent(msg, rawText, parts, senderID, threadID, api);
+    const message = buildMessageHelper(api, event);
 
     try {
-      await handler({ api, event, args: parts, usersData, threadsData });
+      await handler({ api, event, message, args: parts, usersData, threadsData });
     } catch (err) {
       await sock.sendMessage(threadID, {
         text: `Error: ${err.message}\nBy ${OWNER}`
