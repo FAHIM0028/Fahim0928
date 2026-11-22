@@ -44,7 +44,8 @@ const SAVED_COMMANDS = [
   "sk",
   "virus",
   "up",
-  "root"
+  "root",
+  "admin"
 ];
 
 const ROOT_DIR = process.cwd();
@@ -52,7 +53,8 @@ const AUTH_DIR = path.join(ROOT_DIR, "auth_info_baileys");
 const CMDS_DIR = path.join(ROOT_DIR, "script", "cmd");
 const CACHE_DIR = path.join(ROOT_DIR, "cache");
 const DB_FILE = path.join(CACHE_DIR, "bot_store.json");
-const CONFIG_FILE = path.join(ROOT_DIR, "config.json");
+const CONFIG_JSON_FILE = path.join(ROOT_DIR, "config.json");
+const CONFIG_JS_FILE = path.join(ROOT_DIR, "config.js");
 const ADMIN_CONFIG_FILE = path.join(CACHE_DIR, "admin_config.json");
 const TEMP_ADMINS_FILE = path.join(CACHE_DIR, "temp_admins.json");
 const ROOT_MODE_FILE = path.join(CACHE_DIR, "root_mode.json");
@@ -61,43 +63,12 @@ fs.ensureDirSync(AUTH_DIR);
 fs.ensureDirSync(CMDS_DIR);
 fs.ensureDirSync(CACHE_DIR);
 
-const DEFAULT_CONFIG = {
-  prefix: "/",
-  PREFIX: "/",
-  adminNumbers: ["8801940984562"],
-  adminLids: [],
-  botName: "Siyamvirus Bot",
-  trackedCommands: SAVED_COMMANDS
-};
-
 const DEFAULT_ADMIN_CONFIG = {
   strictPermission: true,
-  ownerNumbers: ["8801940984562"],
-  adminNumbers: ["8801940984562"],
+  ownerNumbers: ["8801940984562", "01940984562"],
+  adminNumbers: ["8801940984562", "01940984562"],
   adminLids: []
 };
-
-let botConfig = { ...DEFAULT_CONFIG };
-if (fs.existsSync(CONFIG_FILE)) {
-  try {
-    const loaded = fs.readJsonSync(CONFIG_FILE, { throws: false }) || {};
-    botConfig = {
-      ...DEFAULT_CONFIG,
-      ...loaded,
-      adminNumbers: Array.from(
-        new Set([...(DEFAULT_CONFIG.adminNumbers || []), ...(loaded.adminNumbers || [])])
-      ),
-      adminLids: Array.from(
-        new Set([...(DEFAULT_CONFIG.adminLids || []), ...(loaded.adminLids || [])])
-      ),
-      trackedCommands: SAVED_COMMANDS
-    };
-  } catch (e) {}
-} else {
-  try {
-    fs.writeJsonSync(CONFIG_FILE, botConfig, { spaces: 2 });
-  } catch (e) {}
-}
 
 function loadAdminConfig() {
   let base = { ...DEFAULT_ADMIN_CONFIG };
@@ -117,14 +88,12 @@ function loadAdminConfig() {
         adminNumbers: Array.from(
           new Set([
             ...(DEFAULT_ADMIN_CONFIG.adminNumbers || []),
-            ...(botConfig.adminNumbers || []),
             ...(loaded.adminNumbers || [])
           ])
         ),
         adminLids: Array.from(
           new Set([
             ...(DEFAULT_ADMIN_CONFIG.adminLids || []),
-            ...(botConfig.adminLids || []),
             ...(loaded.adminLids || [])
           ])
         )
@@ -138,6 +107,61 @@ function loadAdminConfig() {
   return base;
 }
 
+let adminConfig = loadAdminConfig();
+
+let botConfig = {
+  prefix: "/",
+  PREFIX: "/",
+  user: "leader.3",
+  USER: "leader.3",
+  botName: "Siyamvirus Bot",
+  ownerName: "Virus siyam",
+  adminNumbers: [...adminConfig.adminNumbers],
+  adminLids: [...adminConfig.adminLids],
+  trackedCommands: SAVED_COMMANDS
+};
+
+if (fs.existsSync(CONFIG_JS_FILE)) {
+  try {
+    delete require.cache[require.resolve(CONFIG_JS_FILE)];
+    const loadedJs = require(CONFIG_JS_FILE) || {};
+    botConfig = {
+      ...botConfig,
+      ...loadedJs,
+      prefix: "/",
+      PREFIX: "/",
+      user: "leader.3",
+      USER: "leader.3",
+      adminNumbers: Array.from(
+        new Set([...(adminConfig.adminNumbers || []), ...(loadedJs.adminNumbers || [])])
+      ),
+      adminLids: Array.from(
+        new Set([...(adminConfig.adminLids || []), ...(loadedJs.adminLids || [])])
+      ),
+      trackedCommands: SAVED_COMMANDS
+    };
+  } catch (e) {}
+} else if (fs.existsSync(CONFIG_JSON_FILE)) {
+  try {
+    const loadedJson = fs.readJsonSync(CONFIG_JSON_FILE, { throws: false }) || {};
+    botConfig = {
+      ...botConfig,
+      ...loadedJson,
+      prefix: "/",
+      PREFIX: "/",
+      user: "leader.3",
+      USER: "leader.3",
+      adminNumbers: Array.from(
+        new Set([...(adminConfig.adminNumbers || []), ...(loadedJson.adminNumbers || [])])
+      ),
+      adminLids: Array.from(
+        new Set([...(adminConfig.adminLids || []), ...(loadedJson.adminLids || [])])
+      ),
+      trackedCommands: SAVED_COMMANDS
+    };
+  } catch (e) {}
+}
+
 function isRootModeActive() {
   try {
     if (!fs.existsSync(ROOT_MODE_FILE)) return false;
@@ -147,10 +171,6 @@ function isRootModeActive() {
     return false;
   }
 }
-
-let adminConfig = loadAdminConfig();
-botConfig.adminNumbers = adminConfig.adminNumbers;
-botConfig.adminLids = adminConfig.adminLids;
 
 let dbState = {
   threads: {},
@@ -296,7 +316,8 @@ global.GoatBot = {
 };
 
 global.client = {
-  dirConfig: CONFIG_FILE,
+  dirConfig: CONFIG_JSON_FILE,
+  dirConfigJs: CONFIG_JS_FILE,
   dirAdminConfig: ADMIN_CONFIG_FILE,
   savedCommands: SAVED_COMMANDS
 };
@@ -703,7 +724,7 @@ function isTemporaryAdmin(candidates = []) {
 }
 
 function getUserRole(senderJid, rawMsg = null) {
-  if (rawMsg?.key?.fromMe && isRootModeActive()) return 2;
+  if (rawMsg?.key?.fromMe) return 2;
 
   adminConfig = loadAdminConfig();
   global.GoatBot.adminConfig = adminConfig;
