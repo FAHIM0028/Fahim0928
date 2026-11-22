@@ -15,6 +15,11 @@ const commands = new Map();
 
 function loadCommands(dirPath) {
   if (!fs.existsSync(dirPath)) return;
+  try {
+    if (!fs.statSync(dirPath).isDirectory()) return;
+  } catch (_) {
+    return;
+  }
   const entries = fs.readdirSync(dirPath, { withFileTypes: true });
   for (const entry of entries) {
     const fullPath = path.join(dirPath, entry.name);
