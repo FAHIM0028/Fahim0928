@@ -341,7 +341,7 @@ global.utils = {
     const res = await axios.get(url, {
       responseType: "arraybuffer",
       headers: { "User-Agent": "Mozilla/5.0" },
-      timeout: 20000,
+      timeout: 25000,
       maxRedirects: 5
     });
     return Buffer.from(res.data);
@@ -426,24 +426,73 @@ function loadCommands() {
   }
 }
 
-async function fetchValidVideoBuffer(url) {
+function isLikelyHtmlBuffer(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length === 0) return true;
+  const sample = buf.slice(0, 512).toString("utf8").toLowerCase().trim();
+  return (
+    sample.startsWith("<!doctype html") ||
+    sample.startsWith("<html") ||
+    sample.includes("<head>") ||
+    sample.includes("<body>") ||
+    sample.includes("google drive - virus scan warning")
+  );
+}
+
+function extractDriveId(url = "") {
+  const m1 = String(url).match(/[?&]id=([a-zA-Z0-9_-]+)/);
+  if (m1) return m1[1];
+  const m2 = String(url).match(/\/d\/([a-zA-Z0-9_-]+)/);
+  if (m2) return m2[1];
+  return "";
+}
+
+async function fetchValidVideoBuffer(url, cacheKeyName = "welcome_vid") {
   if (!url) return null;
+  const cachedPath = path.join(CACHE_DIR, `${cacheKeyName}.mp4`);
+
   try {
-    const res = await axios.get(url, {
-      responseType: "arraybuffer",
-      timeout: 15000,
-      headers: { "User-Agent": "Mozilla/5.0" },
-      maxRedirects: 5
-    });
-    const buf = Buffer.from(res.data);
-    const head = buf.slice(0, 200).toString("utf8").toLowerCase();
-    if (buf.length < 5000 || head.includes("<!doctype html") || head.includes("<html")) {
-      return null;
+    if (fs.existsSync(cachedPath)) {
+      const existingBuf = fs.readFileSync(cachedPath);
+      if (existingBuf.length > 10000 && !isLikelyHtmlBuffer(existingBuf)) {
+        return existingBuf;
+      }
+      fs.unlinkSync(cachedPath);
     }
-    return buf;
-  } catch (_) {
-    return null;
+  } catch (_) {}
+
+  const driveId = extractDriveId(url);
+  const candidateUrls = driveId
+    ? [
+        `https://drive.google.com/uc?export=download&confirm=t&id=${driveId}`,
+        `https://drive.usercontent.google.com/download?id=${driveId}&export=download&confirm=t`,
+        url
+      ]
+    : [url];
+
+  for (const targetUrl of candidateUrls) {
+    try {
+      const res = await axios.get(targetUrl, {
+        responseType: "arraybuffer",
+        timeout: 25000,
+        maxRedirects: 8,
+        headers: {
+          "User-Agent":
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+        }
+      });
+      const buf = Buffer.from(res.data);
+      if (buf.length > 10000 && !isLikelyHtmlBuffer(buf)) {
+        try {
+          fs.writeFileSync(cachedPath, buf);
+        } catch (_) {}
+        return buf;
+      }
+    } catch (err) {
+      console.error("[VIDEO_FETCH_ERROR]:", err.message);
+    }
   }
+
+  return null;
 }
 
 async function handleDefaultWelcome({ threadsData, event, api }) {
@@ -466,7 +515,8 @@ async function handleDefaultWelcome({ threadsData, event, api }) {
     const botMsg =
       "‎𝘽𝙊𝙏 𝘾𝙊𝙉𝙉𝙀𝘾𝙏𝙀𝘿 𝙎𝙐𝙘𝙎𝙀𝙎𝙎𝙁𝙐𝙇𝙇🏴‍☠️📌\n\n𝗟𝗢𝗔𝗗𝗜𝗡𝗚 . . . ...👾🔥😈 /// 𝗔͟𝗖͟͠𝗧𝗜͟͠𝗩𝗘𝗗📨💀⚡▓▓▓▓▓░░░░░ 99% .......\n  ╭────────────◊\n\n🧸—͟͞͞★চলে এসেছি ⚡🧸 তোমাদের মাঝে 👀📌🕸️\nকেমন আছো প্রিয় 🏴‍☠️☄️\n\n—͟͞͞★𝘼𝘾𝙎 𝙒𝙊𝙍𝙇𝘿👀🌪️—͟͞͞★যেকোনোপ্রয়োজনে আমার  সিয়াম ভাইকে নক দিতে পারেন ধন্যবাদ ❤️‍🩹 ⚡ ⚠️\n\n\n📌👀🕸️╰─────────◊";
     const vidBuf = await fetchValidVideoBuffer(
-      "https://drive.google.com/uc?id=1rBczX9su4fDd1jtaT6_YyocwwFqzk6WF"
+      "https://drive.google.com/uc?id=1rBczX9su4fDd1jtaT6_YyocwwFqzk6WF",
+      "welcome_bot_add"
     );
     await api.sendMessage(
       vidBuf ? { body: botMsg, attachment: vidBuf, isVideo: true } : botMsg,
@@ -532,7 +582,8 @@ async function handleDefaultWelcome({ threadsData, event, api }) {
         .replace(/\{multiple\}/g, multi ? "আপনারা" : "আপনি");
 
       const vidBuf = await fetchValidVideoBuffer(
-        "https://drive.google.com/uc?id=1XX4YGkqIpgocvMOEz_CbHI5XFvDSptVW"
+        "https://drive.google.com/uc?id=1XX4YGkqIpgocvMOEz_CbHI5XFvDSptVW",
+        "welcome_member_add"
       );
 
       await api.sendMessage(
@@ -706,6 +757,7 @@ async function buildBaileysContent(payload, mentionsMap = {}) {
             return {
               video: buf,
               mimetype: "video/mp4",
+              gifPlayback: false,
               caption: text || undefined,
               ...(allMentions.length ? { mentions: allMentions } : {})
             };
