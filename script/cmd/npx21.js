@@ -6,7 +6,7 @@ const path = require("path");
 module.exports = {
   config: {
     name: "npx21",
-    version: "1.2",
+    version: "1.3",
     author: "siyamssd1",
     countDown: 5,
     role: 2,
@@ -23,8 +23,8 @@ module.exports = {
     const { threadID, messageID, body } = event;
     if (!body) return;
 
-    const text = body.trim().toLowerCase();
-    const originalBody = body.trim();
+    const text = String(body).trim().toLowerCase();
+    const originalBody = String(body).trim();
 
     const textTriggers = ["siyam3", "king3"];
     const emojiTrigger = "😁";
@@ -33,21 +33,29 @@ module.exports = {
       const filePath = path.join(__dirname, "siyam", "siyam3.mp3");
 
       if (fs.existsSync(filePath)) {
+        const audioBuf = fs.readFileSync(filePath);
+        if (!audioBuf || audioBuf.length < 100) return;
+
         await api.sendMessage(
           {
             body: "😻🍭𝐂𝐄𝐎⸙𝐒𝐄𝐘𝐀𝐌𓆪🍥🧸",
-            attachment: fs.createReadStream(filePath),
+            attachment: audioBuf,
             isAudio: true,
-            ptt: true
+            type: "audio",
+            mimetype: "audio/mpeg",
+            ptt: false
           },
-          threadID,
-          event.key || messageID
+          threadID
         );
 
-        await api.setMessageReaction("👀", { key: event.key || { id: messageID, remoteJid: threadID } }, () => {});
+        await api.setMessageReaction(
+          "👀",
+          { key: event.key || { id: messageID, remoteJid: threadID } },
+          () => {}
+        );
       } else {
         console.error("Error: Audio file not found at " + filePath);
-        await api.sendMessage("..... siyam boss api 729।", threadID, event.key || messageID);
+        await api.sendMessage("..... siyam boss api 729।", threadID);
       }
     }
   },
