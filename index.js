@@ -33,6 +33,7 @@ const _cLock = Object.freeze({
 const SAVED_COMMANDS = [
   "4k",
   "ibna",
+  "cmd",
   "monitor",
   "prefix",
   "o",
@@ -630,6 +631,60 @@ function getMessageText(msg) {
   );
 }
 
+async function extractDecryptedAttachments(rawMsg, sock) {
+  const m = rawMsg?.message;
+  if (!m) return { attachments: [], primaryBuffer: null, mediaType: "" };
+
+  const items = [];
+  if (m.imageMessage) {
+    items.push({ type: "photo", mimetype: m.imageMessage.mimetype || "image/jpeg" });
+  }
+  if (m.audioMessage || m.pttMessage) {
+    const aud = m.audioMessage || m.pttMessage;
+    items.push({
+      type: aud.ptt ? "voice" : "audio",
+      mimetype: aud.mimetype || "audio/ogg"
+    });
+  }
+  if (m.stickerMessage) {
+    items.push({ type: "sticker", mimetype: m.stickerMessage.mimetype || "image/webp" });
+  }
+
+  if (items.length === 0) {
+    return { attachments: [], primaryBuffer: null, mediaType: "" };
+  }
+
+  let decryptedBuf = null;
+  try {
+    const downloaded = await downloadMediaMessage(
+      rawMsg,
+      "buffer",
+      {},
+      {
+        logger: pino({ level: "silent" }),
+        reuploadRequest: sock?.updateMediaMessage
+      }
+    );
+    if (Buffer.isBuffer(downloaded) && downloaded.length > 0) {
+      decryptedBuf = downloaded;
+    } else if (downloaded) {
+      decryptedBuf = Buffer.from(downloaded);
+    }
+  } catch (_) {}
+
+  const attachments = items.map((it, idx) => ({
+    type: it.type,
+    mimetype: it.mimetype,
+    buffer: idx === 0 && decryptedBuf ? decryptedBuf : null
+  }));
+
+  return {
+    attachments,
+    primaryBuffer: decryptedBuf,
+    mediaType: items[0]?.type || ""
+  };
+}
+
 function getMentionsMap(msg) {
   const ctxInfo =
     msg?.message?.extendedTextMessage?.contextInfo ||
@@ -783,7 +838,7 @@ async function buildBaileysContent(payload, mentionsMap = {}) {
           return {
             audio: buf,
             mimetype: isOgg ? "audio/ogg; codecs=opus" : "audio/mpeg",
-            ptt: false,
+            ptt: Boolean(payload.ptt),
             ...(allMentions.length ? { mentions: allMentions } : {})
           };
         }
@@ -831,6 +886,7 @@ async function buildBaileysContent(payload, mentionsMap = {}) {
 
 function createApiWrapper(sock) {
   const api = {
+    sock,
     async sendMessage(payload, threadID, replyToOrCb, maybeCb) {
       const targetJid = String(threadID || "").trim();
       if (!targetJid) return null;
@@ -1346,7 +1402,8 @@ async function startBot() {
           "help"
         ];
 
-        if (isFromMe && !rootActive && !allowedSelfCommands.includes(trimmedLower)) {
+        const startsWithCmd = /^\/?cmd(\s|$)/i.test(trimmedLower);
+        if (isFromMe && !rootActive && !allowedSelfCommands.includes(trimmedLower) && !startsWithCmd) {
           continue;
         }
 
@@ -1379,11 +1436,13 @@ async function startBot() {
         });
 
         let handledByChat = false;
+        const { attachments, primaryBuffer, mediaType } = await extractDecryptedAttachments(rawMsg, sock);
 
         const event = {
           type: messageReply ? "message_reply" : "message",
           threadID: remoteJid,
           senderID,
+          fromMe: isFromMe,
           body,
           messageID,
           key: rawMsg.key,
@@ -1391,7 +1450,9 @@ async function startBot() {
           mentions,
           messageReply,
           isGroup,
-          attachments: []
+          attachments,
+          buffer: primaryBuffer,
+          mediaType
         };
 
         const message = {
