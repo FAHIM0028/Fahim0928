@@ -2,7 +2,7 @@ module.exports = {
   config: {
     name: "ow",
     version: "1.6-wp",
-    role: 0,
+    role: 2,
     author: "siyam",
     description: "Mention kore target set/off kore infinity ok mode",
     category: "fun"
