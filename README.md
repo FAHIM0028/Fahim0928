@@ -1,4 +1,4 @@
-<img src="https://drive.google.com/uc?export=download&id=1_qIOsA8d3MteDOvF7mqUsBxipb8gzXrf" alt="banner">
+<img src="https://drive.google.com/uc?export=download&id=1-2etKUt77UwlcmaCybW_FYrxr1b6znuw](https://drive.google.com/uc?export=download&id=1-2etKUt77UwlcmaCybW_FYrxr1b6znuw" alt="banner">
 <h1 align="center"><img src="./dashboard/images/logo-non-bg.png" width="22px"> —͟͞͞Mʀ⸙Sɪʏꫝᴍ ᵛⁱr4us🍷👀 ! </h1>
 
 
