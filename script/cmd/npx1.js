@@ -5,7 +5,7 @@ const axios = require("axios");
 module.exports = {
   config: {
     name: "npx1",
-    version: "2.5",
+    version: "2.7",
     author: "siyam883381",
     countDown: 5,
     role: 0,
@@ -24,41 +24,25 @@ module.exports = {
 
     if (!triggers.includes(text)) return;
 
-    const driveId = "12nRhHYKAISMy6ITkpvXQ__GmGV-RNtkh";
-    const ucUrl = `https://drive.google.com/uc?export=download&confirm=t&id=${driveId}`;
-    const userContentUrl = `https://drive.usercontent.google.com/download?id=${driveId}&export=download&confirm=t`;
+    const videoURL = "https://files.catbox.moe/c12443.mp4";
 
     try {
-      let buf = null;
+      const response = await axios.get(videoURL, {
+        responseType: "arraybuffer",
+        timeout: 30000,
+        maxRedirects: 5,
+        headers: { "User-Agent": "Mozilla/5.0" }
+      });
 
-      for (const targetUrl of [ucUrl, userContentUrl]) {
-        try {
-          const response = await axios.get(targetUrl, {
-            responseType: "arraybuffer",
-            timeout: 35000,
-            maxRedirects: 8,
-            headers: {
-              "User-Agent":
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
-            }
-          });
+      const buf = Buffer.from(response.data);
+      const head = buf.slice(0, 256).toString("utf8").toLowerCase().trim();
+      const isHtml =
+        head.startsWith("<!doctype html") ||
+        head.startsWith("<html") ||
+        head.includes("<body");
 
-          const candidate = Buffer.from(response.data);
-          const head = candidate.slice(0, 256).toString("utf8").toLowerCase().trim();
-          const looksLikeHtml =
-            head.startsWith("<!doctype html") ||
-            head.startsWith("<html") ||
-            head.includes("google drive - virus scan warning");
-
-          if (candidate && candidate.length > 5000 && !looksLikeHtml) {
-            buf = candidate;
-            break;
-          }
-        } catch (_) {}
-      }
-
-      if (!buf) {
-        throw new Error("UC download did not return valid video buffer");
+      if (!buf || buf.length < 1000 || isHtml) {
+        throw new Error("Invalid video response");
       }
 
       await message.reply({
