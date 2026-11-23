@@ -838,10 +838,10 @@ async function buildBaileysContent(payload, mentionsMap = {}) {
           const isOgg = String(typeof item === "string" ? item : item?.path || "")
             .toLowerCase()
             .endsWith(".ogg");
-          const usePtt = payload.ptt !== false;
+          const usePtt = Boolean(payload.ptt);
           return {
             audio: buf,
-            mimetype: isOgg || usePtt ? "audio/ogg; codecs=opus" : "audio/mpeg",
+            mimetype: payload.mimetype || (isOgg || usePtt ? "audio/ogg; codecs=opus" : "audio/mpeg"),
             ptt: usePtt,
             ...(allMentions.length ? { mentions: allMentions } : {})
           };
