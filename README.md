@@ -1,10 +1,10 @@
-<img src="https://drive.google.com/uc?export=download&id=1-2etKUt77UwlcmaCybW_FYrxr1b6znuw](https://drive.google.com/uc?export=download&id=1-2etKUt77UwlcmaCybW_FYrxr1b6znuw" alt="banner">
+<img src="https://drive.google.com/uc?export=download&id=1-2etKUt77UwlcmaCybW_FYrxr1b6znuw" alt="banner">
 <h1 align="center"><img src="./dashboard/images/logo-non-bg.png" width="22px"> 𝗳͟𝗮͟͠𝘁𝗵𝗲𝗿  𝗼͟𝗳   ¢ē໐⚡𝐀𝐛𝐢𝐫 ⚠️‍☠  </h1>
 
 
 
 <p align="center">
-		<img align="center" alt="PNG" src="https://i.postimg.cc/Y2XShSm8/86678c65-896a-47fe-8256-3e8e76dd26d6.jpg"/>
+		<img align="center" alt="PNG" src="https://drive.google.com/uc?export=download&id=1PrUG5T8VoK39qVxctUm8-DIxjHjqU_jH"/>
 <h1 align='center'>
 	
 
@@ -173,4 +173,3 @@
 - Don't claim my source code as your own
 - Do not monetize my source code (such as: buy and sell commands, buy and sell bots, call for donations, etc.)
 - Don't remove/edit my credits (author name) in my source code
-
