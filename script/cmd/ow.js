@@ -1,7 +1,7 @@
 module.exports = {
   config: {
     name: "ow",
-    version: "1.5-wp",
+    version: "1.6-wp",
     role: 0,
     author: "siyam",
     description: "Mention kore target set/off kore infinity ok mode",
@@ -9,16 +9,24 @@ module.exports = {
   },
 
   onStart: async function ({ event, args, message, threadsData }) {
+    if (event.isGroup === false) {
+      return message.reply("Ei command sudhu group-e kaj kore!");
+    }
+
     const mentionKeys = Object.keys(event.mentions || {});
     if (mentionKeys.length === 0) {
       return message.reply("__\\👾সিয়াম বস");
     }
 
-    const targetId = mentionKeys[0];
-    const targetName = event.mentions[targetId];
+    const targetId = String(mentionKeys[0]);
+    const targetName = event.mentions[targetId] || "Target";
     const data = (await threadsData.get(event.threadID, "data.okTargets", {})) || {};
 
-    if ((args[0] || "").toLowerCase() === "off") {
+    const rawText = String(event.body || "").toLowerCase();
+    const firstArg = String(args[0] || "").replace(/[^\w]/g, "").toLowerCase();
+    const isOffCommand = firstArg === "off" || /\bow\s+off\b/i.test(rawText);
+
+    if (isOffCommand) {
       if (data[targetId]) {
         delete data[targetId];
         await threadsData.set(event.threadID, data, "data.okTargets");
@@ -33,8 +41,14 @@ module.exports = {
   },
 
   onChat: async function ({ event, message, threadsData }) {
+    if (event.isGroup === false) return;
+    if (event.fromMe) return;
+
+    const senderId = String(event.senderID || "");
+    if (!senderId) return;
+
     const data = (await threadsData.get(event.threadID, "data.okTargets", {})) || {};
-    if (!data || !data[event.senderID]) return;
+    if (!data || !data[senderId]) return;
 
     const name = event.senderName || "🩷";
     const okLines = [
