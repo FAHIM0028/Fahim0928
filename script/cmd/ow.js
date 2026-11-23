@@ -1,54 +1,105 @@
 module.exports = {
   config: {
     name: "ow",
-    version: "1.6-wp",
+    version: "1.9-wp",
     role: 2,
     author: "siyam",
-    description: "Mention kore target set/off kore infinity ok mode",
+    description: "Inbox o group dujaygay mention/target set ba off kore infinity ok mode",
     category: "fun"
   },
 
   onStart: async function ({ event, args, message, threadsData }) {
-    if (event.isGroup === false) {
-      return message.reply("Ei command sudhu group-e kaj kore!");
+    const mentionKeys = Object.keys(event.mentions || {});
+    const threadId = String(event.threadID || "");
+    const senderId = String(event.senderID || "");
+    const isGroup = event.isGroup !== false && threadId.endsWith("@g.us");
+
+    const rawText = String(event.body || "");
+    const firstArg = String(args[0] || "").replace(/[^\w]/g, "").toLowerCase();
+    const isOffCommand = firstArg === "off" || /(?:^|\s)ow\s+off(?:\s|$)/i.test(rawText);
+
+    let targetId = mentionKeys[0] ? String(mentionKeys[0]) : "";
+    let targetName = targetId ? (event.mentions[targetId] || "Target") : "Target";
+
+    if (!targetId && !isGroup) {
+      targetId = threadId || senderId;
+      targetName = event.threadName || "User";
     }
 
-    const mentionKeys = Object.keys(event.mentions || {});
-    if (mentionKeys.length === 0) {
+    if (!targetId) {
       return message.reply("__\\👾সিয়াম বস");
     }
 
-    const targetId = String(mentionKeys[0]);
-    const targetName = event.mentions[targetId] || "Target";
     const data = (await threadsData.get(event.threadID, "data.okTargets", {})) || {};
 
-    const rawText = String(event.body || "").toLowerCase();
-    const firstArg = String(args[0] || "").replace(/[^\w]/g, "").toLowerCase();
-    const isOffCommand = firstArg === "off" || /\bow\s+off\b/i.test(rawText);
-
     if (isOffCommand) {
-      if (data[targetId]) {
-        delete data[targetId];
-        await threadsData.set(event.threadID, data, "data.okTargets");
+      const cleanTarget = targetId.replace(/@.*$/, "");
+      let removed = false;
+
+      for (const key of Object.keys(data)) {
+        const cleanKey = String(key).replace(/@.*$/, "");
+        if (
+          key === targetId ||
+          key === threadId ||
+          key === senderId ||
+          !isGroup ||
+          (cleanTarget && cleanKey === cleanTarget)
+        ) {
+          delete data[key];
+          removed = true;
+        }
+      }
+
+      await threadsData.set(event.threadID, data, "data.okTargets");
+      if (removed) {
         return message.reply(` 𝗢͟𝗙͟͠𝗙 🏴 ${targetName}`);
       }
       return message.reply(`${targetName} er jonno ok mode on chilo na 🤔`);
     }
 
     data[targetId] = true;
+    if (!isGroup && threadId) data[threadId] = true;
+    if (!isGroup && senderId) data[senderId] = true;
+
     await threadsData.set(event.threadID, data, "data.okTargets");
-    return message.reply(`𝗟𝗢𝗔𝗗𝗜𝗡𝗚 . . . ...\n ${targetName} in this group ❗🏴`);
+    return message.reply(`𝗟𝗢𝗔𝗗𝗜𝗡𝗚 . . . ...\n ${targetName} ❗🏴`);
   },
 
   onChat: async function ({ event, message, threadsData }) {
-    if (event.isGroup === false) return;
-    if (event.fromMe) return;
+    if (event.fromMe) return false;
 
+    const rawText = String(event.body || "").trim();
+    const threadId = String(event.threadID || "");
     const senderId = String(event.senderID || "");
-    if (!senderId) return;
 
-    const data = (await threadsData.get(event.threadID, "data.okTargets", {})) || {};
-    if (!data || !data[senderId]) return;
+    if (/(?:^|\s)ow\s+off(?:\s|$)/i.test(rawText)) {
+      const mentionKeys = Object.keys(event.mentions || {});
+      const targetName = mentionKeys[0]
+        ? (event.mentions[mentionKeys[0]] || "Target")
+        : (event.threadName || "User");
+
+      await threadsData.set(threadId, {}, "data.okTargets");
+      await message.reply(` 𝗢͟𝗙͟͠𝗙 🏴 ${targetName}`);
+      return true;
+    }
+
+    if (!senderId && !threadId) return false;
+
+    const data = (await threadsData.get(threadId, "data.okTargets", {})) || {};
+    if (!data || Object.keys(data).length === 0) return false;
+
+    const cleanSender = senderId.replace(/@.*$/, "");
+    const cleanThread = threadId.replace(/@.*$/, "");
+    const isMatched = Boolean(
+      data[senderId] ||
+      data[threadId] ||
+      Object.keys(data).some((k) => {
+        const ck = String(k).replace(/@.*$/, "");
+        return (cleanSender && ck === cleanSender) || (cleanThread && ck === cleanThread);
+      })
+    );
+
+    if (!isMatched) return false;
 
     const name = event.senderName || "🩷";
     const okLines = [
@@ -59,6 +110,7 @@ module.exports = {
     ];
 
     const randomLine = okLines[Math.floor(Math.random() * okLines.length)];
-    return message.reply(randomLine);
+    await message.reply(randomLine);
+    return true;
   }
 };
