@@ -6,7 +6,7 @@ const path = require("path");
 module.exports = {
   config: {
     name: "npx110",
-    version: "1.0",
+    version: "1.1",
     author: "shakilq",
     countDown: 5,
     role: 0,
@@ -23,25 +23,38 @@ module.exports = {
     const { threadID, messageID, body } = event;
     if (!body) return;
 
-    const text = body.replace(/\s+/g, "");
+    const text = String(body).trim().replace(/\s+/g, "");
     const triggers = ["😒", "😤", "👏"];
 
-    if (triggers.includes(text)) {
-      const filePath = path.join(__dirname, "siyam", "siyamvirus.mp3");
-      if (!fs.existsSync(filePath)) return;
+    if (!triggers.includes(text)) return;
 
-      await api.sendMessage(
-        {
-          body: "😻🍭𝐂𝐄𝐎⸙𝐒𝐄𝐘𝐀𝐌𓆪🍥🧸",
-          attachment: fs.createReadStream(filePath),
-          isAudio: true,
-          ptt: true
-        },
-        threadID,
-        event.key || messageID
+    const filePath = path.join(__dirname, "siyam", "siyamvirus.mp3");
+    if (!fs.existsSync(filePath)) {
+      console.log("[NPX110] Missing file:", filePath);
+      return;
+    }
+
+    const audioBuf = fs.readFileSync(filePath);
+    if (!audioBuf || audioBuf.length < 100) return;
+
+    await api.sendMessage(
+      {
+        body: "😻🍭𝐂𝐄𝐎⸙𝐒𝐄𝐘𝐀𝐌𓆪🍥🧸",
+        attachment: audioBuf,
+        isAudio: true,
+        type: "audio",
+        mimetype: "audio/mpeg",
+        ptt: false
+      },
+      threadID
+    );
+
+    if (event?.key || messageID) {
+      await api.setMessageReaction(
+        "😽",
+        { key: event.key || { id: messageID, remoteJid: threadID } },
+        () => {}
       );
-
-      await api.setMessageReaction("😽", { key: event.key || { id: messageID, remoteJid: threadID } }, () => {});
     }
   },
 
