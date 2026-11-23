@@ -639,11 +639,14 @@ async function extractDecryptedAttachments(rawMsg, sock) {
   if (m.imageMessage) {
     items.push({ type: "photo", mimetype: m.imageMessage.mimetype || "image/jpeg" });
   }
+  if (m.videoMessage) {
+    items.push({ type: "video", mimetype: m.videoMessage.mimetype || "video/mp4" });
+  }
   if (m.audioMessage || m.pttMessage) {
     const aud = m.audioMessage || m.pttMessage;
     items.push({
       type: aud.ptt ? "voice" : "audio",
-      mimetype: aud.mimetype || "audio/ogg"
+      mimetype: aud.mimetype || "audio/ogg; codecs=opus"
     });
   }
   if (m.stickerMessage) {
@@ -835,10 +838,11 @@ async function buildBaileysContent(payload, mentionsMap = {}) {
           const isOgg = String(typeof item === "string" ? item : item?.path || "")
             .toLowerCase()
             .endsWith(".ogg");
+          const usePtt = payload.ptt !== false;
           return {
             audio: buf,
-            mimetype: isOgg ? "audio/ogg; codecs=opus" : "audio/mpeg",
-            ptt: Boolean(payload.ptt),
+            mimetype: isOgg || usePtt ? "audio/ogg; codecs=opus" : "audio/mpeg",
+            ptt: usePtt,
             ...(allMentions.length ? { mentions: allMentions } : {})
           };
         }
@@ -1324,6 +1328,8 @@ async function startBot() {
         if (!isRevoke) continue;
 
         const targetMessageID = String(protocolMsg?.key?.id || key.id || "").trim();
+        if (targetMessageID && markMessageProcessed(targetMessageID, "_unsend_event")) continue;
+
         const senderRaw = remoteJid.endsWith("@g.us")
           ? key.participant || protocolMsg?.key?.participant || ""
           : remoteJid;
@@ -1333,6 +1339,7 @@ async function startBot() {
           type: "message_unsend",
           threadID: remoteJid,
           senderID,
+          fromMe: Boolean(key.fromMe),
           messageID: targetMessageID,
           targetMessageID,
           body: "",
