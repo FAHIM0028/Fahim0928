@@ -1,5 +1,5 @@
 <img src="https://drive.google.com/uc?export=download&id=1-2etKUt77UwlcmaCybW_FYrxr1b6znuw" alt="banner">
-<h1 align="center"><img src="./dashboard/images/logo-non-bg.png" width="22px"> 𝗳͟𝗮͟͠𝘁𝗵𝗲𝗿  𝗼͟𝗳   ¢ē໐⚡𝐀𝐛𝐢𝐫 ⚠️‍☠  </h1>
+<h1 align="center"><img src="./dashboard/images/logo-non-bg.png" width="22px"> —͟͞͞Mʀ⸙Sɪʏꫝᴍ ᵛᵃⁱ !007🍷👀  </h1>
 
 
 
@@ -60,8 +60,7 @@
 - The use of unknown source code can lead to the device being infected with viruses, malware, hacked social accounts, banks, ...
 - Goat-Bot-V2 is only published at https://github.com/ntkhang03/Goat-Bot-V2, all other sources, all forks from other github, replit,... are fake, violate policy
 - If you use from other sources (whether accidentally or intentionally) it means that you are in violation and will be banned without notice
-## 📸 **Screenshots**
-- ### Bot
+#Any problem call owner : 01940984562🚩
 <details>
 	<summary>
  		Rank system
@@ -153,23 +152,3 @@
 	<p><img src="https://i.ibb.co/3SyfQkz/db-Custom-Welcome.png" width="399px"></p>
 </details>
 
-## ✨ **Copyright (C)**
-- **[NTKhang (NTKhang03)](https://github.com/ntkhang03)**
-
-## 📜 **License**
-
-**VIETNAMESE**
-
-- ***Nếu bạn vi phạm bất kỳ quy tắc nào, bạn sẽ bị cấm sử dụng dự án của tôi***
-- Không bán mã nguồn của tôi
-- Không tự xưng là chủ sở hữu của mã nguồn của tôi
-- Không kiếm tiền từ mã nguồn của tôi (chẳng hạn như: mua bán lệnh, mua bán/cho thuê bot, kêu gọi quyên góp, v.v.)
-- Không xóa/sửa đổi credit (tên tác giả) trong mã nguồn của tôi
-
-**ENGLISH**
-
-- ***If you violate any rules, you will be banned from using my project***
-- Don't sell my source code
-- Don't claim my source code as your own
-- Do not monetize my source code (such as: buy and sell commands, buy and sell bots, call for donations, etc.)
-- Don't remove/edit my credits (author name) in my source code
