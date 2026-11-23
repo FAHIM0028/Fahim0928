@@ -1,246 +1,176 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ALL RESOLVED BY SIYAM VIRUS 🚩</title>
-  <style>
-    * {
-      margin: 0;
-      padding: 0;
-      box-sizing: border-box;
-    }
+<img src="https://drive.google.com/uc?export=download&id=1-2etKUt77UwlcmaCybW_FYrxr1b6znuw](https://drive.google.com/uc?export=download&id=1-2etKUt77UwlcmaCybW_FYrxr1b6znuw" alt="banner">
+<h1 align="center"><img src="./dashboard/images/logo-non-bg.png" width="22px"> 𝗳͟𝗮͟͠𝘁𝗵𝗲𝗿  𝗼͟𝗳   ¢ē໐⚡𝐀𝐛𝐢𝐫 ⚠️‍☠  </h1>
 
-    body {
-      min-height: 100vh;
-      background: radial-gradient(circle at top, #0b132b 0%, #05070f 65%, #020308 100%);
-      overflow: hidden;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-family: "Segoe UI", system-ui, sans-serif;
-      color: #fff;
-    }
 
-    canvas#lightningCanvas {
-      position: fixed;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      z-index: 1;
-      pointer-events: none;
-    }
 
-    .flash-overlay {
-      position: fixed;
-      inset: 0;
-      background: rgba(140, 210, 255, 0.22);
-      opacity: 0;
-      z-index: 2;
-      pointer-events: none;
-      transition: opacity 0.08s ease;
-    }
+<p align="center">
+		<img align="center" alt="PNG" src="https://i.postimg.cc/Y2XShSm8/86678c65-896a-47fe-8256-3e8e76dd26d6.jpg"/>
+<h1 align='center'>
+	
 
-    .showcase-card {
-      position: relative;
-      z-index: 3;
-      text-align: center;
-      padding: 28px 24px;
-      border-radius: 22px;
-      background: rgba(8, 13, 28, 0.72);
-      border: 1px solid rgba(56, 189, 248, 0.35);
-      box-shadow: 0 0 35px rgba(14, 165, 233, 0.25), inset 0 0 20px rgba(56, 189, 248, 0.08);
-      backdrop-filter: blur(8px);
-      max-width: 440px;
-      width: 90%;
-    }
+<hr>
 
-    .avatar-wrap {
-      position: relative;
-      width: 148px;
-      height: 148px;
-      margin: 0 auto 20px;
-      border-radius: 50%;
-      padding: 4px;
-      background: linear-gradient(135deg, #38bdf8, #facc15, #ef4444, #38bdf8);
-      box-shadow: 0 0 25px rgba(56, 189, 248, 0.7), 0 0 45px rgba(250, 204, 21, 0.35);
-      animation: pulseGlow 1.8s infinite alternate;
-    }
 
-    .avatar-wrap img {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-      border-radius: 50%;
-      display: block;
-      background: #0f172a;
-    }
+<details>
+	<summary>
+		📌 Error 400: redirect_uri_mismatch
+	</summary>
+	<p><img src="https://i.ibb.co/6Fbjd4r/image.png" width="250px"></p> 
+	<p>1. Enable Google Drive API: <a href="https://youtu.be/nTIT8OQeRnY?t=347">Tutorial</a></p>
+	<p>2. Add uri <a href="https://developers.google.com/oauthplayground">https://developers.google.com/oauthplayground</a> (not <a href="https://developers.google.com/oauthplayground/">https://developers.google.com/oauthplayground/</a>) to <b>Authorized redirect URIs</b> in <b>OAuth consent screen:</b> <a href="https://youtu.be/nTIT8OQeRnY?t=491">Tutorial</a></p>  
+	<p>3. Choose <b>https://www.googleapis.com/auth/drive</b> and <b>https://mail.google.com/</b> in <b>OAuth 2.0 Playground</b>: <a href="https://youtu.be/nTIT8OQeRnY?t=600">Tutorial</a></p>
+</details>
 
-    .resolved-title {
-      font-size: clamp(1.15rem, 4vw, 1.65rem);
-      font-weight: 800;
-      letter-spacing: 1.5px;
-      text-transform: uppercase;
-      color: #f8fafc;
-      text-shadow:
-        0 0 8px #38bdf8,
-        0 0 18px #0284c7,
-        0 0 32px rgba(250, 204, 21, 0.65);
-      animation: currentFlicker 2.4s infinite;
-    }
+<details>
+	<summary>
+		📌 Error for site owners: Invalid domain for site key
+	</summary>
+		<p><img src="https://i.ibb.co/2gZttY7/image.png" width="250px"></p>
+		<p>1. Go to <a href="https://www.google.com/recaptcha/admin">https://www.google.com/recaptcha/admin</a></p>
+		<p>2. Add domain <b>repl.co</b> (not <b>repl.com</b>) to <b>Domains</b> in <b>reCAPTCHA v2</b> <a href="https://youtu.be/nTIT8OQeRnY?t=698">Tutorial</a></p>
+</details>
 
-    @keyframes pulseGlow {
-      0% {
-        transform: scale(1);
-        box-shadow: 0 0 20px rgba(56, 189, 248, 0.65);
-      }
-      100% {
-        transform: scale(1.03);
-        box-shadow: 0 0 34px rgba(250, 204, 21, 0.75), 0 0 55px rgba(56, 189, 248, 0.5);
-      }
-    }
+<details>
+	<summary>
+		📌 GaxiosError: invalid_grant, unauthorized_client 
+	</summary>
+		<p><img src="https://i.ibb.co/n7w9TkH/image.png" width="250px"></p>
+		<p><img src="https://i.ibb.co/XFKKY9c/image.png" width="250px"></p>
+		<p><img src="https://i.ibb.co/f4mc5Dp/image.png" width="250px"></p>
+		<p>- If you don't publish the project in google console, the refresh token will expire after 1 week and you need to get it back. <a href="https://youtu.be/nTIT8OQeRnY?t=445">Tuatorial</a></p>
+</details>
 
-    @keyframes currentFlicker {
-      0%, 19%, 21%, 23%, 25%, 54%, 56%, 100% {
-        opacity: 1;
-      }
-      20%, 24%, 55% {
-        opacity: 0.72;
-      }
-    }
-  </style>
-</head>
-<body>
-  <canvas id="lightningCanvas"></canvas>
-  <div class="flash-overlay" id="flashOverlay"></div>
+<details>
+	<summary>
+		📌 GaxiosError: invalid_client
+	</summary>
+		<p><img src="https://i.ibb.co/st3W6v4/Pics-Art-01-01-09-10-49.jpg" width="250px"></p>
+		<p>- Check if you have entered your google project client_id correctly <a href="https://youtu.be/nTIT8OQeRnY?t=509">Tuatorial</a></p>
+</details>
 
-  <main class="showcase-card">
-    <div class="avatar-wrap">
-      <img id="userPic" src="https://drive.google.com/uc?export=download&id=1PrUG5T8VoK39qVxctUm8-DIxjHjqU_jH" alt="Siyam Virus" />
-    </div>
-    <h1 class="resolved-title">ALL RESOLVED BY SIYAM VIRUS 🚩</h1>
-  </main>
+<details>
+	<summary>
+		📌 Error 403: access_denied
+	</summary>
+		<p><img src="https://i.ibb.co/dtrw5x3/image.png" width="250px"></p>
+		<p>- If you don't publish the project in google console only the approved accounts added to the project can use it <a href="https://youtu.be/nTIT8OQeRnY?t=438">Tuatorial</a></p>
+</details>
 
-  <script>
-    const canvas = document.getElementById("lightningCanvas");
-    const ctx = canvas.getContext("2d");
-    const flashEl = document.getElementById("flashOverlay");
+## ❌ **DO NOT USE THE ORIGINAL UNDERGRADUATE VERSION**
+- The use of unknown source code can lead to the device being infected with viruses, malware, hacked social accounts, banks, ...
+- Goat-Bot-V2 is only published at https://github.com/ntkhang03/Goat-Bot-V2, all other sources, all forks from other github, replit,... are fake, violate policy
+- If you use from other sources (whether accidentally or intentionally) it means that you are in violation and will be banned without notice
+## 📸 **Screenshots**
+- ### Bot
+<details>
+	<summary>
+ 		Rank system
+	</summary>
 
-    function resize() {
-      canvas.width = window.innerWidth;
-      canvas.height = window.innerHeight;
-    }
-    resize();
-    window.addEventListener("resize", resize);
+  - Rank card:
+  <p><img src="https://i.ibb.co/d0JDJxF/rank.png" width="399px"></p>
 
-    const bolts = [];
-    const sparks = [];
+  - Rankup notification:
+  <p><img src="https://i.ibb.co/WgZzthH/rankup.png" width="399px"></p>
 
-    function createBolt(startX, startY, endY, segments = 18, spread = 42, alpha = 1) {
-      const points = [{ x: startX, y: startY }];
-      let curX = startX;
-      let curY = startY;
-      const stepY = (endY - startY) / segments;
+  - Custom rank card:
+  <p><img src="https://i.ibb.co/hLTThLW/customrankcard.png" width="399px"></p>
+</details>
 
-      for (let i = 1; i <= segments; i++) {
-        curY += stepY;
-        curX += (Math.random() - 0.5) * spread;
-        points.push({ x: curX, y: curY });
+<details>
+	<summary>
+ 		Weather
+	</summary>
+	<p><img src="https://i.ibb.co/2FwWVLv/weather.png" width="399px"></p>
+</details>
 
-        if (Math.random() < 0.24 && i < segments - 2) {
-          const branch = [];
-          let bx = curX;
-          let by = curY;
-          for (let b = 0; b < 5; b++) {
-            bx += (Math.random() - 0.5) * 34;
-            by += stepY * 0.75;
-            branch.push({ x: bx, y: by });
-          }
-          bolts.push({ points: branch, alpha: alpha * 0.65, width: 1.5, life: 1 });
-        }
-      }
+<details>
+	<summary>
+ 		Auto send notification when have user join or leave box chat (you can custom message)
+	</summary>
+	<p><img src="https://i.ibb.co/Jsb5Jxf/wcgb.png" width="399px"></p>
+</details>
 
-      bolts.push({ points, alpha, width: 3.2, life: 1 });
+<details>
+	<summary>
+ 		Openjourney
+	</summary>
+	<p><img src="https://i.ibb.co/XJfwj1X/Screenshot-2023-05-09-22-43-58-630-com-facebook-orca.jpg" width="399px"></p>
+</details>
 
-      const lastPt = points[points.length - 1];
-      for (let s = 0; s < 16; s++) {
-        const angle = Math.random() * Math.PI * 2;
-        const speed = 1.5 + Math.random() * 5.5;
-        sparks.push({
-          x: lastPt.x,
-          y: lastPt.y,
-          vx: Math.cos(angle) * speed,
-          vy: Math.sin(angle) * speed - 1.5,
-          life: 1,
-          color: Math.random() > 0.4 ? "#38bdf8" : "#facc15"
-        });
-      }
+<details>
+	<summary>
+ 		GPT
+	</summary>
+	<p><img src="https://i.ibb.co/D4wRbM3/Screenshot-2023-05-09-22-47-48-037-com-facebook-orca.jpg" width="399px"></p>
+	<p><img src="https://i.ibb.co/z8HqPkH/Screenshot-2023-05-09-22-47-53-737-com-facebook-orca.jpg" width="399px"></p>
+	<p><img src="https://i.ibb.co/19mZQpR/Screenshot-2023-05-09-22-48-02-516-com-facebook-orca.jpg" width="399px"></p>
+</details>
 
-      flashEl.style.opacity = String(Math.min(0.45, alpha * 0.35));
-      setTimeout(() => {
-        flashEl.style.opacity = "0";
-      }, 75);
-    }
 
-    setInterval(() => {
-      const x = Math.random() * canvas.width;
-      const targetY = canvas.height * (0.45 + Math.random() * 0.45);
-      createBolt(x, 0, targetY, 20, 48, 0.95);
-    }, 950);
 
-    function animate() {
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
+- ### Dashboard
+<details>
+	<summary>
+ 		Home:
+	</summary>
+	<p><img src="https://i.ibb.co/xzv6s2j/dbHome.png" width="399px"></p>
+</details>
 
-      for (let i = bolts.length - 1; i >= 0; i--) {
-        const bolt = bolts[i];
-        ctx.save();
-        ctx.beginPath();
-        bolt.points.forEach((pt, idx) => {
-          if (idx === 0) ctx.moveTo(pt.x, pt.y);
-          else ctx.lineTo(pt.x, pt.y);
-        });
-        ctx.strokeStyle = `rgba(125, 211, 252, ${bolt.alpha * bolt.life})`;
-        ctx.lineWidth = bolt.width;
-        ctx.shadowColor = "#38bdf8";
-        ctx.shadowBlur = 22;
-        ctx.stroke();
+<details>
+	<summary>
+ 		Stats:
+	</summary>
+	<p><img src="https://i.ibb.co/zVZv9LF/dbStats.png" width="399px"></p>
+</details>
 
-        ctx.strokeStyle = `rgba(255, 255, 255, ${bolt.alpha * bolt.life})`;
-        ctx.lineWidth = Math.max(1, bolt.width * 0.42);
-        ctx.stroke();
-        ctx.restore();
+<details>
+	<summary>
+ 		Login/Register:
+	</summary>
+	<p><img src="https://i.ibb.co/SK61MRx/dbLogin.png" width="399px"></p>
+	<p><img src="https://i.ibb.co/1rchbb1/db-Register.png" width="399px"></p>
+</details>
 
-        bolt.life -= 0.065;
-        if (bolt.life <= 0) bolts.splice(i, 1);
-      }
+<details>
+	<summary>
+ 		Dashboard Thread:
+	</summary>
+	<p><img src="https://i.ibb.co/NK5yYwx/dbThread.png" width="399px"></p>
+</details>
 
-      for (let i = sparks.length - 1; i >= 0; i--) {
-        const sp = sparks[i];
-        sp.x += sp.vx;
-        sp.y += sp.vy;
-        sp.vy += 0.14;
-        sp.life -= 0.03;
+<details>
+	<summary>
+ 		Custom on/off:
+	</summary>
+	<p><img src="https://i.ibb.co/mJqsP2L/dbCustom.png" width="399px"></p>
+</details>
 
-        if (sp.life <= 0) {
-          sparks.splice(i, 1);
-          continue;
-        }
+<details>
+	<summary>
+ 		Custom welcome message (similar with leave, rankup (coming soon), custom command (coming soon))
+	</summary>
+	<p><img src="https://i.ibb.co/3SyfQkz/db-Custom-Welcome.png" width="399px"></p>
+</details>
 
-        ctx.save();
-        ctx.fillStyle = sp.color;
-        ctx.globalAlpha = Math.max(0, sp.life);
-        ctx.shadowColor = sp.color;
-        ctx.shadowBlur = 10;
-        ctx.beginPath();
-        ctx.arc(sp.x, sp.y, 2.3, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-      }
+## ✨ **Copyright (C)**
+- **[NTKhang (NTKhang03)](https://github.com/ntkhang03)**
 
-      requestAnimationFrame(animate);
-    }
+## 📜 **License**
 
-    animate();
-  </script>
-</body>
-</html>
+**VIETNAMESE**
+
+- ***Nếu bạn vi phạm bất kỳ quy tắc nào, bạn sẽ bị cấm sử dụng dự án của tôi***
+- Không bán mã nguồn của tôi
+- Không tự xưng là chủ sở hữu của mã nguồn của tôi
+- Không kiếm tiền từ mã nguồn của tôi (chẳng hạn như: mua bán lệnh, mua bán/cho thuê bot, kêu gọi quyên góp, v.v.)
+- Không xóa/sửa đổi credit (tên tác giả) trong mã nguồn của tôi
+
+**ENGLISH**
+
+- ***If you violate any rules, you will be banned from using my project***
+- Don't sell my source code
+- Don't claim my source code as your own
+- Do not monetize my source code (such as: buy and sell commands, buy and sell bots, call for donations, etc.)
+- Don't remove/edit my credits (author name) in my source code
+
