@@ -6,7 +6,7 @@ const path = require("path");
 module.exports = {
   config: {
     name: "npx4umma",
-    version: "1.1",
+    version: "1.3",
     author: "siyam528",
     countDown: 5,
     role: 0,
@@ -35,7 +35,7 @@ module.exports = {
     }
 
     const audioBuf = fs.readFileSync(filePath);
-    if (!audioBuf || audioBuf.length === 0) return;
+    if (!audioBuf || audioBuf.length < 100) return;
 
     await api.sendMessage(
       {
@@ -43,7 +43,8 @@ module.exports = {
         attachment: audioBuf,
         isAudio: true,
         type: "audio",
-        ptt: true
+        mimetype: "audio/mpeg",
+        ptt: false
       },
       threadID
     );
