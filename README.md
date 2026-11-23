@@ -23,7 +23,7 @@
 
 <details>
 	<summary>
-		📌 Error for site owners: Invalid domain for site key
+<b>Copyright © 2026 All rights reserved Siyam virus. <b>
 	</summary>
 		<p><img src="https://i.ibb.co/2gZttY7/image.png" width="250px"></p>
 		<p>1. Go to <a href="https://www.google.com/recaptcha/admin">https://www.google.com/recaptcha/admin</a></p>
