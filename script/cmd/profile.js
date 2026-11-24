@@ -241,21 +241,21 @@ async function _sv_runPp({ api, event = {}, message = {}, usersData, args = [] }
   const targetJid = _sv_extractTarget(args, event, message);
   if (!targetJid) {
     return _sv_sendMedia(api, message, event, {
-      body: `⚠️ প্রোফাইল ছবি পাওয়া যায়নি।\n\n${_sv_c}`
+      body: `☠️🌡️।\n\n${_sv_c}`
     });
   }
 
   const avatarUrl = await _sv_getWpAvatar(api, usersData, targetJid);
   if (!avatarUrl) {
     return _sv_sendMedia(api, message, event, {
-      body: `⚠️ এই আইডি/নম্বরের প্রোফাইল ছবি নেই বা প্রাইভেট।\n\n${_sv_c}`
+      body: `⚠️ এই বলদা ভয়ে privateকরে রাখছে পিক☠️\n\n${_sv_c}`
     });
   }
 
   const imgBuf = await _sv_toBuffer(avatarUrl);
   if (!imgBuf) {
     return _sv_sendMedia(api, message, event, {
-      body: `⚠️ প্রোফাইল ছবি লোড করা যায়নি।\n\n${_sv_c}`
+      body: `⚠️ check siyam91 apie।\n\n${_sv_c}`
     });
   }
 
@@ -273,14 +273,14 @@ async function _sv_run8k({ api, event = {}, message = {} }) {
   const rawImg = await _sv_downloadQuotedMediaBuffer(api, event, message);
   if (!rawImg) {
     return _sv_sendMedia(api, message, event, {
-      body: `⚠️ কোনো ছবির মেসেজে Reply দিয়ে 8k লিখুন।\n\n${_sv_c}`
+      body: `⚠️ boss type 8k\n\n${_sv_c}`
     });
   }
 
   const outBuf = await _sv_enhance8k(rawImg);
   if (!outBuf) {
     return _sv_sendMedia(api, message, event, {
-      body: `⚠️ ছবি প্রসেস করা যায়নি।\n\n${_sv_c}`
+      body: `⚠️।\n\n${_sv_c}`
     });
   }
 
