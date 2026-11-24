@@ -247,13 +247,6 @@ function normalizeTargetId(raw = "") {
   return digits || cleaned;
 }
 
-function formatDisplayNumberOrId(jid = "") {
-  const str = String(jid);
-  if (str.endsWith("@g.us")) return str;
-  const numPart = str.split("@")[0].replace(/\D/g, "");
-  return numPart || str;
-}
-
 function isGroupTarget(jid = "") {
   return String(jid).endsWith("@g.us");
 }
@@ -335,7 +328,6 @@ async function getVideoAttachment(url) {
     }
   }
 
-  // বাফার না এলেও ডাইরেক্ট লিংক ফাইল/ইউআরএল হিসেবে পাঠানো হবে
   return { url: cleanUrl, filename: `${fileHash}.mp4` };
 }
 
@@ -461,23 +453,105 @@ async function getCurrentWeather() {
   };
 }
 
-function buildTimeSettingList(allTargets) {
+async function resolveContactDetails(api, jid) {
+  const str = String(jid || "").trim();
+  const rawIdPart = str.split("@")[0];
+  let displayName = "";
+  let phoneNumber = "";
+
+  if (/^\d{7,15}$/.test(rawIdPart) && !str.endsWith("@lid")) {
+    phoneNumber = rawIdPart;
+  }
+
+  try {
+    const sock = api?.sock;
+    const chatObj = sock?.chats?.[str] || sock?.chats?.[rawIdPart];
+    if (chatObj) {
+      displayName =
+        chatObj.name ||
+        chatObj.subject ||
+        chatObj.notify ||
+        chatObj.verifiedName ||
+        chatObj.pushName ||
+        "";
+      if (!phoneNumber && chatObj.phoneNumber) {
+        phoneNumber = String(chatObj.phoneNumber).replace(/\D/g, "");
+      }
+      if (!phoneNumber && typeof chatObj.jid === "string" && chatObj.jid.endsWith("@s.whatsapp.net")) {
+        phoneNumber = chatObj.jid.split("@")[0].replace(/\D/g, "");
+      }
+    }
+
+    const contactObj = sock?.contacts?.[str] || sock?.contacts?.[rawIdPart];
+    if (contactObj) {
+      displayName =
+        displayName ||
+        contactObj.name ||
+        contactObj.notify ||
+        contactObj.verifiedName ||
+        contactObj.pushName ||
+        "";
+      if (!phoneNumber && contactObj.phoneNumber) {
+        phoneNumber = String(contactObj.phoneNumber).replace(/\D/g, "");
+      }
+    }
+
+    if (!phoneNumber && str.endsWith("@lid") && sock?.signalRepository?.lidMapping) {
+      try {
+        const mappedPn = await sock.signalRepository.lidMapping.getPNForLID(str);
+        if (mappedPn) {
+          phoneNumber = String(mappedPn).split("@")[0].replace(/\D/g, "");
+        }
+      } catch (_) {}
+    }
+
+    if (!displayName && global.usersData && typeof global.usersData.get === "function") {
+      try {
+        const uData = await global.usersData.get(rawIdPart);
+        if (uData?.name) displayName = String(uData.name);
+      } catch (_) {}
+    }
+
+    if (!displayName && isGroupTarget(str) && global.threadsData && typeof global.threadsData.get === "function") {
+      try {
+        const tData = await global.threadsData.get(str);
+        if (tData?.name || tData?.threadName) {
+          displayName = String(tData.name || tData.threadName);
+        }
+      } catch (_) {}
+    }
+  } catch (_) {}
+
+  const cleanName = String(displayName || "").trim() || "Unknown";
+  const idLabel = phoneNumber ? `${phoneNumber} (${rawIdPart})` : rawIdPart || str;
+
+  return {
+    name: cleanName,
+    idLabel,
+    jid: str
+  };
+}
+
+async function buildTimeSettingList(api, allTargets) {
   lastListedTargets = [...allTargets];
 
   const inboxList = [];
   const groupList = [];
 
-  allTargets.forEach((jid, idx) => {
+  for (let idx = 0; idx < allTargets.length; idx++) {
+    const jid = allTargets[idx];
     const serial = idx + 1;
     const isExcluded = excludedTargets.has(String(jid));
     const statusText = isExcluded ? "❌ OFF" : "✅ ON";
-    const line = `${serial}. ${formatDisplayNumberOrId(jid)} (${statusText})`;
+    const info = await resolveContactDetails(api, jid);
+
     if (isGroupTarget(jid)) {
-      groupList.push(line);
+      const grpName = info.name !== "Unknown" ? `${info.name} — ` : "";
+      groupList.push(`${serial}. ${grpName}${jid} (${statusText})`);
     } else {
-      inboxList.push(line);
+      inboxList.push(`${serial}. ${info.name} | ${info.idLabel} (${statusText})`);
     }
-  });
+  }
 
   const activeCount = getActiveTargets(allTargets).length;
 
@@ -491,9 +565,8 @@ function buildTimeSettingList(allTargets) {
     `👥 𝗚𝗿𝗼𝘂𝗽 𝗟𝗶𝘀𝘁:\n` +
     `${groupList.length ? groupList.join("\n") : "• কোনো গ্রুপ পাওয়া যায়নি"}\n\n` +
     `━━━━━━━━━━━━━━━\n` +
-    `↩️ এই মেসেজে Reply দিয়ে লিখুন:\n` +
-    `• remove <নম্বর/ID> (টাইম বন্ধ হবে)\n` +
-    `• add <নম্বর/ID> (আবার টাইম চালু হবে)`
+    `Copyright © 2021 -Virus area.All rights reserved\n` +
+    `༊࿐•—»🍭𝐂𝐄𝐎⸙𝐒𝐄𝐘𝐀𝐌𓆪彡🌈«—`
   );
 }
 
@@ -523,11 +596,11 @@ function resolveTargetInput(inputStr) {
 module.exports = {
   config: {
     name: "auto",
-    version: "2.4.1",
+    version: "2.5.0",
     role: 0,
     author: "Siyamvirus",
     credit: "Siyamvirus",
-    description: "AutoTime with mandatory video attachment, time setting reply control, and live time/weather",
+    description: "AutoTime with half-hour slots, time setting reply control, contact names, and live time/weather",
     category: "autotime",
     countDown: 2,
     noPrefix: true
@@ -559,28 +632,30 @@ module.exports = {
 
       if (removeMatch) {
         const targetJid = resolveTargetInput(removeMatch[1]);
-        if (!targetJid) return message.reply("⚠️ সঠিক নম্বর বা ID দিন।");
+        if (!targetJid) return message.reply("⚠️ boss please send correct information and fixed it ।");
         excludedTargets.add(String(targetJid));
         saveExcludedTargets(excludedTargets);
+        const info = await resolveContactDetails(api, targetJid);
         return message.reply(
-          `🚫 রিমুভ করা হয়েছে: ${formatDisplayNumberOrId(targetJid)}\nএখন থেকে এখানে আর AutoTime যাবে না।`
+          `🚫 Access removed by siyam virus 🌡️: ${info.name} (${info.idLabel})\nCopyright © 2021 -Virus area.All rights reserved༊⸙𝐒𝐄𝐘𝐀𝐌`
         );
       }
 
       if (addMatch) {
         const targetJid = resolveTargetInput(addMatch[1]);
-        if (!targetJid) return message.reply("⚠️ সঠিক নম্বর বা ID দিন।");
+        if (!targetJid) return message.reply("⚠️ incorrect number boss please send the correct key - and fixec source 💤");
         excludedTargets.delete(String(targetJid));
         saveExcludedTargets(excludedTargets);
+        const info = await resolveContactDetails(api, targetJid);
         return message.reply(
-          `✅ আবার যুক্ত করা হয়েছে: ${formatDisplayNumberOrId(targetJid)}\nএখন থেকে এখানে নিয়মিত AutoTime যাবে।`
+          `✅ again added by siyam virus : ${info.name} (${info.idLabel})\nএখন থেকে এখানে নিয়মিত AutoTime যাবে।`
         );
       }
     }
 
     if (lower === "time setting") {
       const targets = await collectAllTargets(api);
-      const text = buildTimeSettingList(targets);
+      const text = await buildTimeSettingList(api, targets);
       const sent = await message.reply(text);
       const sentId = sent?.messageID || sent?.key?.id;
       if (sentId) {
@@ -627,7 +702,7 @@ module.exports = {
       const slot = ALL_SLOTS[slotKey];
       const res = await dispatchWithVideo(api, slot, targets);
       return message.reply(
-        `✅ [${slotKey}] AutoTime পাঠানো হয়েছে (${res.sentCount}/${getActiveTargets(targets).length} active targets)`
+        `✅ [${slotKey}] AutoTime send(${res.sentCount}/${getActiveTargets(targets).length} active targets)`
       );
     }
 
@@ -635,9 +710,9 @@ module.exports = {
       `🕒 AutoTime Active (Asia/Dhaka)\n` +
         `• Now: ${now.format("hh:mm:ss A")}\n` +
         `• Active Targets: ${getActiveTargets(targets).length}/${targets.length}\n` +
-        `• লিস্ট দেখতে লিখুন: time setting\n` +
-        `• সময় ও আবহাওয়া দেখতে লিখুন: time\n` +
-        `• টেস্ট করতে লিখুন: auto now বা auto now 09:30 AM`
+        `• : time setting\n` +
+        `• : time\n` +
+        `• : auto now বা auto now 09:30 AM`
     );
   }
 };
