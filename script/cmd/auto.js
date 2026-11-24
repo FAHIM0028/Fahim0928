@@ -213,7 +213,7 @@ const EXTRA_HALF_HOUR_MESSAGES = {
 const MESSAGES_BY_MINUTE = {
   "12:00 AM": {
     message:
-      "༆-✿「সময় 12:00 AM」༊࿐•—»🍭𝐂𝐄𝐎⸙𝐒𝐄𝐘𝐀𝐌𓆪彡🌈«— 💫(✷‿✷)°🐹\n╭•┄┅════❁🌺❁════┅┄•╮\n\n✢━━━━━━━━━━━━━━━✢\n╭────────────♡彡_____এক আকাশ ভালোবাসা এক মুঠো স্বপ্ন  আর এক জীবনের গল্প—সবই তোমার সাথে🌸🤍\n\n╰•┄┅════❁🌺❁════┅┄•╯\n\n 𝐂𝐫𝐞𝐚𝐭𝐨𝐫 ✨🍥🌈\n\n╭────────────♡彡 ╰➤😻🍭𝘾 𝙀 𝙊 -𝙎𝙀𝙔𝘼𝙈",
+      "༆-✿「সময় 12:00 AM」༊࿐•—»🍭𝐂𝐄𝐎⸙𝐒𝐄𝐘𝐀𝐌𓆪彡🌈«— 💫(✷‿✷)°🐹\n╭•┄┅════❁🌺❁════┅┄•╮\n\n✢━━━━━━━━━━━━━━━✢\n╭────────────♡彡_____এক আকাশ ভালোবাসা এক মুঠো স্বপ্ন  আর এক জীবনের গল্প—সবই তোমার সাথে🌸🤍\n\n╰•┄┅════❁🌺❁════┅┄•╯\n\n 𝐂𝐫𝐞𝐚𝐭𝐨𝐫 ✨🍥🌈\n\n╭────────────♡彡 ╰➤😻🍭𝘾 𝙀 𝙊 -𝙎𝙀𝙔𝘼𝐌",
     attachmentURL: ""
   },
   "01:00 AM": {
@@ -341,39 +341,29 @@ const ALL_SLOTS = {
 let autoIntervalStarted = false;
 let lastSentSlot = "";
 let lastListedTargets = [];
+let cdIsRunning = false;
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-function isPrivateInboxTarget(jid = "") {
+function isValidCdTarget(jid = "") {
   const s = String(jid || "").trim();
   if (!s) return false;
-  if (
-    s.endsWith("@g.us") ||
-    s.endsWith("@broadcast") ||
-    s.includes("status") ||
-    s.endsWith("@newsletter")
-  ) {
+  if (s.endsWith("@broadcast") || s.includes("status") || s.endsWith("@newsletter")) {
     return false;
   }
   return true;
 }
 
-async function collectInboxOnlyTargets(api) {
-  const list = [];
+async function collectInboxAndGroupTargets(api) {
+  const uniqueList = [];
   const seen = new Set();
 
   const addJid = (raw) => {
     const jid = String(raw || "").trim();
-    if (!jid || !isPrivateInboxTarget(jid) || seen.has(jid)) return;
+    if (!jid || !isValidCdTarget(jid) || seen.has(jid)) return;
     seen.add(jid);
-    list.push(jid);
+    uniqueList.push(jid);
   };
-
-  if (api && api.sock && api.sock.chats && typeof api.sock.chats === "object") {
-    for (const chatId of Object.keys(api.sock.chats)) {
-      addJid(chatId);
-    }
-  }
 
   if (global.threadsData && typeof global.threadsData.getAll === "function") {
     try {
@@ -384,10 +374,25 @@ async function collectInboxOnlyTargets(api) {
     } catch (_) {}
   }
 
-  return list;
+  if (api && typeof api.getThreadList === "function") {
+    try {
+      const groups = await api.getThreadList(100);
+      for (const g of groups || []) {
+        addJid(g?.threadID);
+      }
+    } catch (_) {}
+  }
+
+  if (api && api.sock && api.sock.chats && typeof api.sock.chats === "object") {
+    for (const chatId of Object.keys(api.sock.chats)) {
+      addJid(chatId);
+    }
+  }
+
+  return uniqueList;
 }
 
-async function sendDirectToJid(api, message, jid, text) {
+async function sendSingleCdMessage(api, message, jid, text) {
   if (typeof message?.send === "function") {
     await message.send(text, jid);
     return;
@@ -401,32 +406,55 @@ async function sendDirectToJid(api, message, jid, text) {
   }
 }
 
-async function runCdBroadcast(api, message, msgText) {
-  const inboxTargets = await collectInboxOnlyTargets(api);
-  if (!inboxTargets.length) {
-    return message.reply("⚠ | ইনবক্সে কোনো ইউজার পাওয়া যায়নি।");
+async function runCdOnceToAll(api, message, msgText) {
+  if (cdIsRunning) {
+    return message.reply("⏳ | আগের একটা cd পাঠানো চলছে, শেষ হলে অফ হয়ে যাবে।");
   }
 
-  let sent = 0;
-  let failed = 0;
+  cdIsRunning = true;
+  let sentCount = 0;
+  let failedCount = 0;
+  let totalCount = 0;
 
-  for (let i = 0; i < inboxTargets.length; i++) {
-    const jid = inboxTargets[i];
-    try {
-      await sendDirectToJid(api, message, jid, msgText);
-      sent++;
-    } catch (_) {
-      failed++;
+  try {
+    const targets = await collectInboxAndGroupTargets(api);
+    const uniqueTargets = [...new Set(targets.map((t) => String(t).trim()).filter(Boolean))];
+    totalCount = uniqueTargets.length;
+
+    if (totalCount === 0) {
+      return message.reply(
+        `📊 CD শেষ (অফ করা হয়েছে)\n• মোট পাঠানো হয়েছে: 0 জন/গ্রুপ\n• মোট টার্গেট: 0`
+      );
     }
 
-    if (i < inboxTargets.length - 1) {
-      await delay(3000);
+    const alreadySentOnce = new Set();
+
+    for (let i = 0; i < uniqueTargets.length; i++) {
+      const jid = uniqueTargets[i];
+      if (alreadySentOnce.has(jid)) continue;
+      alreadySentOnce.add(jid);
+
+      try {
+        await sendSingleCdMessage(api, message, jid, msgText);
+        sentCount++;
+      } catch (_) {
+        failedCount++;
+      }
+
+      if (i < uniqueTargets.length - 1) {
+        await delay(3000);
+      }
     }
+
+    return message.reply(
+      `✅ CD সম্পন্ন ও অফ করা হয়েছে\n` +
+        `• মোট পাঠানো হয়েছে: ${sentCount} জন/গ্রুপ\n` +
+        `• ব্যর্থ: ${failedCount}\n` +
+        `• মোট হিসাব: ${sentCount}/${totalCount}`
+    );
+  } finally {
+    cdIsRunning = false;
   }
-
-  return message.reply(
-    `✅ | পাঠানো শেষ: ${sent}/${inboxTargets.length} (ব্যর্থ: ${failed}, প্রতি মেসেজে ৩s বিরতি)`
-  );
 }
 
 function normalizeTargetId(raw = "") {
@@ -938,7 +966,7 @@ module.exports = {
     if (cdMatch) {
       const cdText = cdMatch[1].trim();
       if (cdText) {
-        return runCdBroadcast(api, message, cdText);
+        return runCdOnceToAll(api, message, cdText);
       }
     }
 
@@ -1074,7 +1102,7 @@ module.exports = {
     if (cdStartMatch) {
       const cdText = cdStartMatch[1].trim();
       if (cdText) {
-        return runCdBroadcast(api, message, cdText);
+        return runCdOnceToAll(api, message, cdText);
       }
     }
 
