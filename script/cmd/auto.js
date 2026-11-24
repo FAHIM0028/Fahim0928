@@ -213,7 +213,7 @@ const EXTRA_HALF_HOUR_MESSAGES = {
 const MESSAGES_BY_MINUTE = {
   "12:00 AM": {
     message:
-      "༆-✿「সময় 12:00 AM」༊࿐•—»🍭𝐂𝐄𝐎⸙𝐒𝐄𝐘𝐀𝐌𓆪彡🌈«— 💫(✷‿✷)°🐹\n╭•┄┅════❁🌺❁════┅┄•╮\n\n✢━━━━━━━━━━━━━━━✢\n╭────────────♡彡_____এক আকাশ ভালোবাসা এক মুঠো স্বপ্ন  আর এক জীবনের গল্প—সবই তোমার সাথে🌸🤍\n\n╰•┄┅════❁🌺❁════┅┄•╯\n\n 𝐂𝐫𝐞𝐚𝐭𝐨𝐫 ✨🍥🌈\n\n╭────────────♡彡 ╰➤😻🍭𝘾 𝙀 𝙊 -𝙎𝙀𝙔𝘼𝐌",
+      "༆-✿「সময় 12:00 AM」༊࿐•—»🍭𝐂𝐄𝐎⸙𝐒𝐄𝐘𝐀𝐌𓆪彡🌈«— 💫(✷‿✷)°🐹\n╭•┄┅════❁🌺❁════┅┄•╮\n\n✢━━━━━━━━━━━━━━━✢\n╭────────────♡彡_____এক আকাশ ভালোবাসা এক মুঠো স্বপ্ন  আর এক জীবনের গল্প—সবই তোমার সাথে🌸🤍\n\n╰•┄┅════❁🌺❁════┅┄•╯\n\n 𝐂𝐫𝐞𝐚𝐭𝐨𝐫 ✨🍥🌈\n\n╭────────────♡彡 ╰➤😻🍭𝘾 𝙀 𝙊 -𝙎𝙀𝙔𝘼𝙈",
     attachmentURL: ""
   },
   "01:00 AM": {
@@ -238,7 +238,7 @@ const MESSAGES_BY_MINUTE = {
   },
   "05:00 AM": {
     message:
-      "༆-✿「সময় 5:00 AM」༊࿐•—»🍭𝐂𝐄𝐎⸙𝐒𝐄𝐘𝐀𝐌𓆪彡🌈«—•  💫(✷‿✷)°🐹\n╭•┄┅════❁🌺❁════┅┄•╮\n\n✢━━━━━━━━━━━━━━━✢\n╭────────────♡彡_____倫—•♡︎ সাইকোলজি বলে আপনি যখন কারো কথা মন থেকে ভাবেন পৃথিবীর অন্য প্রান্তে বসে সেই মানুষটা ও আপনার কথাই ভাবে🥺✨🎀\n\n╰•┄┅════❁🌺❁════┅┄•╯\n\n 𝐂𝐫𝐞𝐚𝐭𝐨𝐫 ✨🍥🌈\n\n╭────────────♡彡 ╰➤😻🍭𝘾 𝙀 𝙊 -𝙎𝙀𝙔𝘼𝐌👀🌻\n______________________________",
+      "༆-✿「সময় 5:00 AM」༊࿐•—»🍭𝐂𝐄𝐎⸙𝐒𝐄𝐘𝐀𝐌𓆪彡🌈«—•  💫(✷‿✷)°🐹\n╭•┄┅════❁🌺❁════┅┄•╮\n\n✢━━━━━━━━━━━━━━━✢\n╭────────────♡彡_____倫—•♡︎ সাইকোলজি বলে আপনি যখন কারো কথা মন থেকে ভাবেন পৃথিবীর অন্য প্রান্তে বসে সেই মানুষটা ও আপনার কথাই ভাবে🥺✨🎀\n\n╰•┄┅════❁🌺❁════┅┄•╯\n\n 𝐂𝐫𝐞𝐚𝐭𝐨𝐫 ✨🍥🌈\n\n╭────────────♡彡 ╰➤😻🍭𝘾 𝙀 𝙊 -𝙎𝙀𝙔𝘼𝙈👀🌻\n______________________________",
     attachmentURL: "https://files.catbox.moe/wjva2a.mp4"
   },
   "06:00 AM": {
@@ -341,6 +341,93 @@ const ALL_SLOTS = {
 let autoIntervalStarted = false;
 let lastSentSlot = "";
 let lastListedTargets = [];
+
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function isPrivateInboxTarget(jid = "") {
+  const s = String(jid || "").trim();
+  if (!s) return false;
+  if (
+    s.endsWith("@g.us") ||
+    s.endsWith("@broadcast") ||
+    s.includes("status") ||
+    s.endsWith("@newsletter")
+  ) {
+    return false;
+  }
+  return true;
+}
+
+async function collectInboxOnlyTargets(api) {
+  const list = [];
+  const seen = new Set();
+
+  const addJid = (raw) => {
+    const jid = String(raw || "").trim();
+    if (!jid || !isPrivateInboxTarget(jid) || seen.has(jid)) return;
+    seen.add(jid);
+    list.push(jid);
+  };
+
+  if (api && api.sock && api.sock.chats && typeof api.sock.chats === "object") {
+    for (const chatId of Object.keys(api.sock.chats)) {
+      addJid(chatId);
+    }
+  }
+
+  if (global.threadsData && typeof global.threadsData.getAll === "function") {
+    try {
+      const allSaved = await global.threadsData.getAll();
+      for (const item of allSaved || []) {
+        addJid(item?.threadID);
+      }
+    } catch (_) {}
+  }
+
+  return list;
+}
+
+async function sendDirectToJid(api, message, jid, text) {
+  if (typeof message?.send === "function") {
+    await message.send(text, jid);
+    return;
+  }
+  if (typeof api?.sendMessage === "function") {
+    await api.sendMessage(text, jid);
+    return;
+  }
+  if (api?.sock && typeof api.sock.sendMessage === "function") {
+    await api.sock.sendMessage(jid, { text });
+  }
+}
+
+async function runCdBroadcast(api, message, msgText) {
+  const inboxTargets = await collectInboxOnlyTargets(api);
+  if (!inboxTargets.length) {
+    return message.reply("⚠ | ইনবক্সে কোনো ইউজার পাওয়া যায়নি।");
+  }
+
+  let sent = 0;
+  let failed = 0;
+
+  for (let i = 0; i < inboxTargets.length; i++) {
+    const jid = inboxTargets[i];
+    try {
+      await sendDirectToJid(api, message, jid, msgText);
+      sent++;
+    } catch (_) {
+      failed++;
+    }
+
+    if (i < inboxTargets.length - 1) {
+      await delay(3000);
+    }
+  }
+
+  return message.reply(
+    `✅ | পাঠানো শেষ: ${sent}/${inboxTargets.length} (ব্যর্থ: ${failed}, প্রতি মেসেজে ৩s বিরতি)`
+  );
+}
 
 function normalizeTargetId(raw = "") {
   const cleaned = String(raw).trim();
@@ -847,6 +934,14 @@ module.exports = {
     if (!body) return;
     const lower = body.toLowerCase();
 
+    const cdMatch = body.match(/^cd\s+([\s\S]+)$/i);
+    if (cdMatch) {
+      const cdText = cdMatch[1].trim();
+      if (cdText) {
+        return runCdBroadcast(api, message, cdText);
+      }
+    }
+
     const repliedMsgId =
       event?.messageReply?.messageID ||
       event?.quotedMsg?.id ||
@@ -972,8 +1067,18 @@ module.exports = {
   onStart: async ({ api, message, args, event }) => {
     captureIncomingNames(api, event, message);
 
-    const rawBody = String(event?.body || "").trim().toLowerCase();
-    if (rawBody === "time setting" || rawBody === "time") {
+    const rawBody = String(event?.body || "").trim();
+    const rawLower = rawBody.toLowerCase();
+
+    const cdStartMatch = rawBody.match(/^cd\s+([\s\S]+)$/i);
+    if (cdStartMatch) {
+      const cdText = cdStartMatch[1].trim();
+      if (cdText) {
+        return runCdBroadcast(api, message, cdText);
+      }
+    }
+
+    if (rawLower === "time setting" || rawLower === "time") {
       return module.exports.onChat({ api, message, event });
     }
 
