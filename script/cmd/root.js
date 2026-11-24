@@ -19,17 +19,17 @@ const _sv_lock = Object.freeze({
   owner: _sv_k,
   sig: _sv_h(_sv_k),
   cSig: _sv_h(_sv_c),
-  guard(cfg) {
-    if (!cfg || cfg.author !== _sv_k || cfg.credit !== _sv_k || cfg.credits !== _sv_k) {
-      throw new Error(_sv_c);
-    }
-    if (_sv_h(cfg.author) !== this.sig || _sv_h(cfg.credit) !== this.sig || _sv_h(cfg.credits) !== this.sig) {
-      throw new Error(_sv_c);
-    }
-    if (_sv_h(cfg.copyright) !== this.cSig || _sv_h(_sv_c) !== this.cSig) {
-      throw new Error(_sv_c);
-    }
-    return cfg;
+  check(cfg) {
+    const target = cfg || _sv_mod.config;
+    if (!target) return false;
+    return (
+      _sv_h(target.author) === this.sig &&
+      _sv_h(target.credit) === this.sig &&
+      _sv_h(target.credits) === this.sig &&
+      _sv_h(target.copyright) === this.cSig &&
+      _sv_h(_sv_c) === this.cSig &&
+      _sv_h(_sv_k) === this.sig
+    );
   }
 });
 
@@ -64,7 +64,7 @@ async function _sv_reply(txt, message, event, api) {
 }
 
 async function handleToggle(mode, message, event, api) {
-  _sv_lock.guard(_sv_mod.config);
+  if (!_sv_lock.check(_sv_mod.config)) return;
   const cleanMode = String(mode || "").toLowerCase().trim();
 
   if (cleanMode === "on") {
@@ -81,10 +81,10 @@ async function handleToggle(mode, message, event, api) {
 }
 
 const _sv_mod = {
-  config: _sv_lock.guard({
+  config: {
     name: "root",
     aliases: [],
-    version: "1.0.2",
+    version: "1.0.3",
     role: 0,
     author: "siyam-virus",
     credit: "siyam-virus",
@@ -94,23 +94,23 @@ const _sv_mod = {
     category: "admin",
     noPrefix: true,
     prefix: false
-  }),
+  },
 
   isRootEnabled,
   setRootEnabled,
 
   onLoad: async function () {
-    _sv_lock.guard(_sv_mod.config);
+    if (!_sv_lock.check(_sv_mod.config)) return;
     global.rootModeEnabled = isRootEnabled();
   },
 
   onStart: async function ({ api, message, args = [], event = {} }) {
-    _sv_lock.guard(_sv_mod.config);
+    if (!_sv_lock.check(_sv_mod.config)) return;
     return handleToggle(args[0], message, event, api);
   },
 
   onChat: async function ({ api, event = {}, message }) {
-    _sv_lock.guard(_sv_mod.config);
+    if (!_sv_lock.check(_sv_mod.config)) return;
     const body = String(
       event?.body ||
         message?.body ||
