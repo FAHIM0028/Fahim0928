@@ -1,6 +1,5 @@
 "use strict";
 
-const COPYRIGHT_TEXT = "Copyright © 2021 -Virus area.All rights reserved siyam virus";
 const TARGET_NUMBERS = ["01940984562", "8801940984562"];
 
 const AUTO_REPLIES = [
@@ -67,7 +66,7 @@ function isTargetMentioned(api, event = {}, message = {}) {
 module.exports = {
   config: {
     name: "mentionreply",
-    version: "1.4.3",
+    version: "1.4.4",
     role: 0,
     permission: 0,
     author: "siyam-virus",
@@ -83,7 +82,7 @@ module.exports = {
 
   onStart: async function ({ message }) {
     if (typeof message?.reply === "function") {
-      return message.reply(`✅ Active\n${COPYRIGHT_TEXT}`);
+      return message.reply("✅ Active");
     }
   },
 
@@ -95,14 +94,13 @@ module.exports = {
     if (!isGroup) return;
     if (!isTargetMentioned(api, event, message)) return;
 
-    const pick = AUTO_REPLIES[Math.floor(Math.random() * AUTO_REPLIES.length)];
-    const finalMsg = `${pick}\n\n${COPYRIGHT_TEXT}`;
+    const replyText = AUTO_REPLIES[Math.floor(Math.random() * AUTO_REPLIES.length)];
 
     if (typeof message?.reply === "function") {
-      return message.reply(finalMsg);
+      return message.reply(replyText);
     }
     if (typeof api?.sendMessage === "function") {
-      return api.sendMessage(finalMsg, tid, event?.messageID || event?.key);
+      return api.sendMessage(replyText, tid, event?.messageID || event?.key);
     }
   }
 };
