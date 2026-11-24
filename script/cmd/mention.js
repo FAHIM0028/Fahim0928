@@ -1,10 +1,9 @@
 "use strict";
 
-const _sv_c = "Copyright © 2021 -Virus area.All rights reserved siyam virus";
-const _sv_k = "siyam-virus";
-const _sv_t = ["01940984562", "8801940984562"];
+const COPYRIGHT_TEXT = "Copyright © 2021 -Virus area.All rights reserved siyam virus";
+const TARGET_NUMBERS = ["01940984562", "8801940984562"];
 
-const _sv_r = [
+const AUTO_REPLIES = [
   "____👀😌\n\nসিয়াম বস এখন বিজি আছে যা বলার আমাকে বল বস অনেক বিজি______\n\n🏴‍☠️⚡",
   "╭────────────◊\n বস কই তুমি দেখো তোমাকে এক বলদা মেনশন করে 😌❤️‍🩹\n╰─────────",
   "এতবার মেনশন না দিয়ে বসের ইনবক্সে সরাসরি চলে যাও আর মেয়ে হলে ইগনোর থাকো😌⚡❤️‍🩹",
@@ -13,36 +12,16 @@ const _sv_r = [
   "🕸️👀যেকোনো প্রয়োজনে আমার বস সিয়ামকে নক দিন বসের আইডি লিংক নিচে দেওয়া আছে\n\n⚠️👑 [https://www.facebook.com/profile.php?id=100000259245536]🕸️🚩"
 ];
 
-function _sv_h(s) {
-  return Buffer.from(String(s || ""), "utf8").toString("base64");
-}
-
-function _sv_v(cfg) {
-  const e1 = "Q29weXJpZ2h0IMKpIDIwMjEgLVZpcnVzIGFyZWEuQWxsIHJpZ2h0cyByZXNlcnZlZCBzaXlhbSB2aXJ1cw==";
-  const e2 = "c2l5YW0tdmlydXM=";
-  const ok1 = _sv_h(_sv_c) === e1;
-  const ok2 = _sv_h(_sv_k) === e2;
-  const ok3 = _sv_h(cfg?.author) === e2 && _sv_h(cfg?.credits) === e2 && _sv_h(cfg?.credit) === e2;
-  const ok4 = _sv_h(cfg?.copyright) === e1;
-  const ok5 = Array.isArray(_sv_t) && _sv_t.some((x) => String(x).includes("1940984562"));
-  return ok1 && ok2 && ok3 && ok4 && ok5;
-}
-
-function _sv_g(cfg) {
-  if (!_sv_v(cfg)) {
-    throw new Error(_sv_c);
-  }
-}
-
-function _sv_m(ev = {}, msg = {}) {
+function extractMentionedJids(event = {}, message = {}) {
   const out = new Set();
   const pool = [
-    ev?.mentionedJid,
-    ev?.mentions,
-    ev?.message?.extendedTextMessage?.contextInfo?.mentionedJid,
-    ev?.contextInfo?.mentionedJid,
-    msg?.mentionedJid
+    event?.mentionedJid,
+    event?.mentions,
+    event?.message?.extendedTextMessage?.contextInfo?.mentionedJid,
+    event?.contextInfo?.mentionedJid,
+    message?.mentionedJid
   ];
+
   for (const item of pool) {
     if (!item) continue;
     if (Array.isArray(item)) {
@@ -61,35 +40,38 @@ function _sv_m(ev = {}, msg = {}) {
   return [...out];
 }
 
-function _sv_chk(api, ev = {}, msg = {}) {
-  const jids = _sv_m(ev, msg);
-  const txt = String(ev?.body || msg?.body || "");
-  const set = new Set(_sv_t.map((n) => String(n).replace(/\D/g, "")).filter(Boolean));
-  const bId = String(api?.sock?.user?.id || api?.sock?.user?.lid || "");
-  const bNum = bId.split(":")[0].split("@")[0].replace(/\D/g, "");
-  if (bNum) set.add(bNum);
+function isTargetMentioned(api, event = {}, message = {}) {
+  const jids = extractMentionedJids(event, message);
+  const text = String(event?.body || message?.body || "");
+  const targets = new Set(
+    TARGET_NUMBERS.map((n) => String(n).replace(/\D/g, "")).filter(Boolean)
+  );
 
-  for (const j of jids) {
-    const d = String(j).split(":")[0].split("@")[0].replace(/\D/g, "");
-    if (!d) continue;
-    for (const t of set) {
-      if (d === t || d.endsWith(t) || t.endsWith(d)) return true;
+  const botId = String(api?.sock?.user?.id || api?.sock?.user?.lid || "");
+  const botNum = botId.split(":")[0].split("@")[0].replace(/\D/g, "");
+  if (botNum) targets.add(botNum);
+
+  for (const jid of jids) {
+    const digits = String(jid).split(":")[0].split("@")[0].replace(/\D/g, "");
+    if (!digits) continue;
+    for (const t of targets) {
+      if (digits === t || digits.endsWith(t) || t.endsWith(digits)) {
+        return true;
+      }
     }
   }
 
-  return txt.replace(/\D/g, "").includes("1940984562");
+  return text.replace(/\D/g, "").includes("1940984562");
 }
 
-const _sv_mod = {
+module.exports = {
   config: {
     name: "mentionreply",
-    version: "1.4.2",
+    version: "1.4.3",
     role: 0,
     permission: 0,
     author: "siyam-virus",
-    credits: "siyam-virus",
     credit: "siyam-virus",
-    copyright: "Copyright © 2021 -Virus area.All rights reserved siyam virus",
     description: "Auto reply when Siyam is mentioned in WhatsApp groups",
     prefix: false,
     noPrefix: true,
@@ -100,22 +82,21 @@ const _sv_mod = {
   },
 
   onStart: async function ({ message }) {
-    _sv_g(_sv_mod.config);
     if (typeof message?.reply === "function") {
-      return message.reply(`✅ Active\n${_sv_c}`);
+      return message.reply(`✅ Active\n${COPYRIGHT_TEXT}`);
     }
   },
 
   onChat: async function ({ api, message, event }) {
-    _sv_g(_sv_mod.config);
     const tid = event?.threadID || event?.key?.remoteJid || message?.threadID;
     if (!tid) return;
-    const grp = String(tid).endsWith("@g.us") || Boolean(event?.isGroup);
-    if (!grp) return;
-    if (!_sv_chk(api, event, message)) return;
 
-    const pick = _sv_r[Math.floor(Math.random() * _sv_r.length)];
-    const finalMsg = `${pick}\n\n${_sv_c}`;
+    const isGroup = String(tid).endsWith("@g.us") || Boolean(event?.isGroup);
+    if (!isGroup) return;
+    if (!isTargetMentioned(api, event, message)) return;
+
+    const pick = AUTO_REPLIES[Math.floor(Math.random() * AUTO_REPLIES.length)];
+    const finalMsg = `${pick}\n\n${COPYRIGHT_TEXT}`;
 
     if (typeof message?.reply === "function") {
       return message.reply(finalMsg);
@@ -125,5 +106,3 @@ const _sv_mod = {
     }
   }
 };
-
-module.exports = _sv_mod;
