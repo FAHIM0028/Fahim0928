@@ -2,11 +2,110 @@
 
 const fs = require("fs-extra");
 const path = require("path");
+const crypto = require("crypto");
 const axios = require("axios");
 const moment = require("moment-timezone");
 
 const CACHE_DIR = path.join(process.cwd(), "cache", "autotime_videos");
+const DATA_DIR = path.join(process.cwd(), "cache", "autotime_data");
+const EXCLUDED_FILE = path.join(DATA_DIR, "excluded_targets.json");
+const SETTING_REPLIES_FILE = path.join(DATA_DIR, "setting_messages.json");
+
 fs.ensureDirSync(CACHE_DIR);
+fs.ensureDirSync(DATA_DIR);
+
+const legacyBrokenCache = path.join(CACHE_DIR, "aHR0cHM6Ly9maWxlcy5jYXRi.mp4");
+if (fs.existsSync(legacyBrokenCache)) {
+  try {
+    fs.unlinkSync(legacyBrokenCache);
+  } catch (_) {}
+}
+
+function loadExcludedTargets() {
+  try {
+    if (fs.existsSync(EXCLUDED_FILE)) {
+      const arr = JSON.parse(fs.readFileSync(EXCLUDED_FILE, "utf8"));
+      if (Array.isArray(arr)) return new Set(arr.map(String));
+    }
+  } catch (_) {}
+  return new Set();
+}
+
+function saveExcludedTargets(setObj) {
+  try {
+    fs.writeFileSync(EXCLUDED_FILE, JSON.stringify([...setObj], null, 2));
+  } catch (_) {}
+}
+
+function loadSettingMessages() {
+  try {
+    if (fs.existsSync(SETTING_REPLIES_FILE)) {
+      const obj = JSON.parse(fs.readFileSync(SETTING_REPLIES_FILE, "utf8"));
+      if (obj && typeof obj === "object") return obj;
+    }
+  } catch (_) {}
+  return {};
+}
+
+function saveSettingMessages(obj) {
+  try {
+    fs.writeFileSync(SETTING_REPLIES_FILE, JSON.stringify(obj, null, 2));
+  } catch (_) {}
+}
+
+let excludedTargets = loadExcludedTargets();
+let settingReplyMap = loadSettingMessages();
+
+function formatExtraDesign(timeLabel, bodyText) {
+  return (
+    `༆-✿「সময় ${timeLabel}」༊࿐•🍭𝐂𝐄𝐎⸙𝐒𝐄𝐘𝐀𝐌𓆪彡🌈«— 💫(✷‿✷)°🐹\n` +
+    `╭•┄┅════❁🌺❁════┅┄•╮\n\n` +
+    `✢━━━━━━━━━━━━━━━✢\n` +
+    `${bodyText}\n\n` +
+    `╰•┄┅════❁🌺❁════┅┄•╯\n\n` +
+    ` 𝐂𝐫𝐞𝐚𝐭𝐨𝐫 ✨🍥🌈\n\n` +
+    `╭────────────♡\n` +
+    `   彡 ╰➤😻🍭𝘾 𝙀 𝙊 -𝙎𝙀𝙔𝘼𝙈`
+  );
+}
+
+const EXTRA_HALF_HOUR_MESSAGES = {
+  "09:30 AM": {
+    message: formatExtraDesign(
+      "9:30 AM",
+      "আমার বস সিয়ামের আজ মন ভালো নাই 🫠- বস ঘুরতে গেছে এই মুহূর্তে 🖤😊"
+    ),
+    attachmentURL: ""
+  },
+  "10:30 AM": {
+    message: formatExtraDesign(
+      "10:30 AM",
+      "যে পুরুষ যত বেশি ধ্বংশ তা হাঁসি তত বেশি সুন্দর - ( ইবনা-🫠)"
+    ),
+    attachmentURL: ""
+  },
+  "11:30 AM": {
+    message: formatExtraDesign(
+      "11:30 AM",
+      "আজ আমার বস ঘুমাচ্ছে কেউ বিরক্ত করিস না 😤😤 তাহলে মেরে ফাটিয়ে ফেলবো একদম আমি সেই জাফর ইকবাল 👀💤"
+    ),
+    attachmentURL: ""
+  },
+  "12:30 PM": {
+    message: formatExtraDesign(
+      "12:30 PM",
+      "মেয়ে মানুষের জন্য সিয়াম বসের ইনবক্স চিরতরে নিষিদ্ধ কোন মেয়ে মানুষ আমার বস সিয়াম ভাইয়ের সাথে যোগাযোগ করার একদম চেষ্টা করবেন না সে একদম মেয়েদের রিপ্লাই করে না তারপরও যদি কেউ চেষ্টা করি মেরে কিন্তু একদম ফাটিয়ে ফেলবো😤🙀☠️🤎"
+    ),
+    attachmentURL: ""
+  },
+  "01:30 PM": {
+    message: formatExtraDesign(
+      "1:30 PM",
+      "আল্লাহ ছাড়া কোন মাবুদ নাই \nلآ اِلَهَ اِلّا اللّهُ مُحَمَّدٌ رَسُوُل اللّهِ (ﷺ) \n লা-ইলাহা ইল্লাল্লাহু মুহাম্মাদুর রাসূলুল্লাহ (ﷺ) \n\nঅর্থ: আল্লাহ এক আর কোন মাবুদ নেই। হযরত মুহাম্মদ (ﷺ) আল্লাহর প্রেরিত রাসূল।🤎"
+    ),
+    attachmentURL: ""
+  }
+};
 
 const MESSAGES_BY_MINUTE = {
   "12:00 AM": {
@@ -131,11 +230,36 @@ const MESSAGES_BY_MINUTE = {
   }
 };
 
+const ALL_SLOTS = {
+  ...MESSAGES_BY_MINUTE,
+  ...EXTRA_HALF_HOUR_MESSAGES
+};
+
 let autoIntervalStarted = false;
 let lastSentSlot = "";
+let lastListedTargets = [];
+
+function normalizeTargetId(raw = "") {
+  const cleaned = String(raw).trim();
+  if (!cleaned) return "";
+  if (cleaned.includes("@")) return cleaned;
+  const digits = cleaned.replace(/\D/g, "");
+  return digits || cleaned;
+}
+
+function formatDisplayNumberOrId(jid = "") {
+  const str = String(jid);
+  if (str.endsWith("@g.us")) return str;
+  const numPart = str.split("@")[0].replace(/\D/g, "");
+  return numPart || str;
+}
+
+function isGroupTarget(jid = "") {
+  return String(jid).endsWith("@g.us");
+}
 
 function isValidVideoBuf(buf) {
-  if (!Buffer.isBuffer(buf) || buf.length < 10000) return false;
+  if (!Buffer.isBuffer(buf) || buf.length < 512) return false;
   const head = buf.slice(0, 512).toString("utf8").toLowerCase().trim();
   if (
     head.startsWith("<!doctype html") ||
@@ -169,10 +293,11 @@ function buildCandidateUrls(url) {
   return [url];
 }
 
-async function getRequiredVideoBuffer(url) {
-  if (!url) return null;
+async function getVideoAttachment(url) {
+  const cleanUrl = String(url || "").trim();
+  if (!cleanUrl) return null;
 
-  const fileHash = Buffer.from(url).toString("base64url").slice(0, 24);
+  const fileHash = crypto.createHash("md5").update(cleanUrl).digest("hex");
   const cachedFile = path.join(CACHE_DIR, `${fileHash}.mp4`);
 
   if (fs.existsSync(cachedFile)) {
@@ -183,7 +308,7 @@ async function getRequiredVideoBuffer(url) {
     } catch (_) {}
   }
 
-  const candidateUrls = buildCandidateUrls(url);
+  const candidateUrls = buildCandidateUrls(cleanUrl);
 
   for (let attempt = 1; attempt <= 2; attempt++) {
     for (const targetUrl of candidateUrls) {
@@ -210,7 +335,8 @@ async function getRequiredVideoBuffer(url) {
     }
   }
 
-  return null;
+  // বাফার না এলেও ডাইরেক্ট লিংক ফাইল/ইউআরএল হিসেবে পাঠানো হবে
+  return { url: cleanUrl, filename: `${fileHash}.mp4` };
 }
 
 async function collectAllTargets(api) {
@@ -234,26 +360,37 @@ async function collectAllTargets(api) {
     } catch (_) {}
   }
 
+  if (api && api.sock && api.sock.chats && typeof api.sock.chats === "object") {
+    try {
+      for (const chatId of Object.keys(api.sock.chats)) {
+        if (chatId && !chatId.endsWith("@broadcast") && !chatId.includes("status")) {
+          targets.add(String(chatId));
+        }
+      }
+    } catch (_) {}
+  }
+
   return [...targets];
 }
 
-async function dispatchWithVideo(api, entry, targets) {
-  const hasVideoUrl = Boolean(String(entry.attachmentURL || "").trim());
-  const vidBuf = hasVideoUrl ? await getRequiredVideoBuffer(entry.attachmentURL) : null;
+function getActiveTargets(allTargets) {
+  return allTargets.filter((t) => !excludedTargets.has(String(t)));
+}
 
-  if (hasVideoUrl && !vidBuf) {
-    console.error("[AUTO_SKIP_NO_VIDEO]:", entry.attachmentURL);
-    return { sentCount: 0, videoAttached: false };
-  }
+async function dispatchWithVideo(api, entry, targets) {
+  const activeTargets = getActiveTargets(targets);
+  const hasVideoUrl = Boolean(String(entry.attachmentURL || "").trim());
+  const videoPayload = hasVideoUrl ? await getVideoAttachment(entry.attachmentURL) : null;
 
   let sentCount = 0;
-  for (const threadID of targets) {
+  for (const threadID of activeTargets) {
     try {
-      if (vidBuf) {
+      if (videoPayload) {
         await api.sendMessage(
           {
             body: entry.message,
-            attachment: vidBuf,
+            attachment: videoPayload,
+            video: videoPayload,
             isVideo: true
           },
           threadID
@@ -268,7 +405,7 @@ async function dispatchWithVideo(api, entry, targets) {
     }
   }
 
-  return { sentCount, videoAttached: Boolean(vidBuf) };
+  return { sentCount, videoAttached: Boolean(videoPayload) };
 }
 
 async function checkAndSendAutoTime(api) {
@@ -277,7 +414,7 @@ async function checkAndSendAutoTime(api) {
     const currentMinuteLabel = now.format("hh:mm A");
     const slotKey = now.format("YYYY-MM-DD HH:mm");
 
-    const entry = MESSAGES_BY_MINUTE[currentMinuteLabel];
+    const entry = ALL_SLOTS[currentMinuteLabel];
     if (!entry || lastSentSlot === slotKey) return;
 
     const targets = await collectAllTargets(api);
@@ -291,16 +428,108 @@ async function checkAndSendAutoTime(api) {
   }
 }
 
+function mapWeatherCode(code) {
+  const c = Number(code);
+  if (c === 0) return { label: "পরিষ্কার আকাশ", icon: "☀️" };
+  if ([1, 2].includes(c)) return { label: "আংশিক মেঘলা", icon: "⛅" };
+  if (c === 3) return { label: "মেঘলা আকাশ", icon: "☁️" };
+  if ([45, 48].includes(c)) return { label: "কুয়াশাচ্ছন্ন", icon: "🌫️" };
+  if ([51, 53, 55, 56, 57].includes(c)) return { label: "গুঁড়ি গুঁড়ি বৃষ্টি", icon: "🌦️" };
+  if ([61, 63, 65, 66, 67, 80, 81, 82].includes(c)) return { label: "বৃষ্টি", icon: "🌧️" };
+  if ([95, 96, 99].includes(c)) return { label: "বজ্রবৃষ্টি/ঝড়", icon: "⛈️" };
+  return { label: "স্বাভাবিক আবহাওয়া", icon: "☁️" };
+}
+
+async function getCurrentWeather() {
+  try {
+    const res = await axios.get(
+      "https://api.open-meteo.com/v1/forecast?latitude=22.45&longitude=89.08&current_weather=true&timezone=Asia%2FDhaka",
+      { timeout: 10000 }
+    );
+    const cw = res?.data?.current_weather;
+    if (cw) {
+      const info = mapWeatherCode(cw.weathercode);
+      return {
+        temp: `${cw.temperature}°C`,
+        sky: `${info.icon} ${info.label}`
+      };
+    }
+  } catch (_) {}
+  return {
+    temp: "N/A",
+    sky: "☁️ তথ্য পাওয়া যায়নি"
+  };
+}
+
+function buildTimeSettingList(allTargets) {
+  lastListedTargets = [...allTargets];
+
+  const inboxList = [];
+  const groupList = [];
+
+  allTargets.forEach((jid, idx) => {
+    const serial = idx + 1;
+    const isExcluded = excludedTargets.has(String(jid));
+    const statusText = isExcluded ? "❌ OFF" : "✅ ON";
+    const line = `${serial}. ${formatDisplayNumberOrId(jid)} (${statusText})`;
+    if (isGroupTarget(jid)) {
+      groupList.push(line);
+    } else {
+      inboxList.push(line);
+    }
+  });
+
+  const activeCount = getActiveTargets(allTargets).length;
+
+  return (
+    `╭•┄┅════❁⚙️❁════┅┄•╮\n` +
+    `   🕒 𝗔𝗨𝗧𝗢 𝗧𝗜𝗠𝗘 𝗦𝗘𝗧𝗧𝗜𝗡𝗚\n` +
+    `╰•┄┅════❁⚙️❁════┅┄•╯\n\n` +
+    `📊 Active: ${activeCount}/${allTargets.length}\n\n` +
+    `📥 𝗜𝗻𝗯𝗼𝘅 𝗟𝗶𝘀𝘁:\n` +
+    `${inboxList.length ? inboxList.join("\n") : "• কোনো ইনবক্স পাওয়া যায়নি"}\n\n` +
+    `👥 𝗚𝗿𝗼𝘂𝗽 𝗟𝗶𝘀𝘁:\n` +
+    `${groupList.length ? groupList.join("\n") : "• কোনো গ্রুপ পাওয়া যায়নি"}\n\n` +
+    `━━━━━━━━━━━━━━━\n` +
+    `↩️ এই মেসেজে Reply দিয়ে লিখুন:\n` +
+    `• remove <নম্বর/ID> (টাইম বন্ধ হবে)\n` +
+    `• add <নম্বর/ID> (আবার টাইম চালু হবে)`
+  );
+}
+
+function resolveTargetInput(inputStr) {
+  const raw = String(inputStr || "").trim();
+  if (!raw) return "";
+
+  if (/^\d+$/.test(raw)) {
+    const numIndex = Number(raw);
+    if (numIndex >= 1 && numIndex <= lastListedTargets.length) {
+      return lastListedTargets[numIndex - 1];
+    }
+  }
+
+  if (raw.includes("@")) return raw;
+
+  const digits = raw.replace(/\D/g, "");
+  if (digits) {
+    const matched = lastListedTargets.find((t) => String(t).includes(digits));
+    if (matched) return matched;
+    return `${digits}@s.whatsapp.net`;
+  }
+
+  return normalizeTargetId(raw);
+}
+
 module.exports = {
   config: {
     name: "auto",
-    version: "2.3.0",
+    version: "2.4.1",
     role: 0,
     author: "Siyamvirus",
     credit: "Siyamvirus",
-    description: "AutoTime supporting Google Drive and direct video links",
+    description: "AutoTime with mandatory video attachment, time setting reply control, and live time/weather",
     category: "autotime",
-    countDown: 3,
+    countDown: 2,
     noPrefix: true
   },
 
@@ -313,30 +542,106 @@ module.exports = {
     }, 15000);
   },
 
-  onStart: async ({ api, message, args }) => {
+  onChat: async ({ api, message, event }) => {
+    const body = String(event?.body || bodyTextFallback(message) || "").trim();
+    if (!body) return;
+    const lower = body.toLowerCase();
+
+    const repliedMsgId =
+      event?.messageReply?.messageID ||
+      event?.quotedMsg?.id ||
+      event?.contextInfo?.stanzaId ||
+      "";
+
+    if (repliedMsgId && settingReplyMap[repliedMsgId]) {
+      const removeMatch = body.match(/^remove\s+(.+)$/i);
+      const addMatch = body.match(/^add\s+(.+)$/i);
+
+      if (removeMatch) {
+        const targetJid = resolveTargetInput(removeMatch[1]);
+        if (!targetJid) return message.reply("⚠️ সঠিক নম্বর বা ID দিন।");
+        excludedTargets.add(String(targetJid));
+        saveExcludedTargets(excludedTargets);
+        return message.reply(
+          `🚫 রিমুভ করা হয়েছে: ${formatDisplayNumberOrId(targetJid)}\nএখন থেকে এখানে আর AutoTime যাবে না।`
+        );
+      }
+
+      if (addMatch) {
+        const targetJid = resolveTargetInput(addMatch[1]);
+        if (!targetJid) return message.reply("⚠️ সঠিক নম্বর বা ID দিন।");
+        excludedTargets.delete(String(targetJid));
+        saveExcludedTargets(excludedTargets);
+        return message.reply(
+          `✅ আবার যুক্ত করা হয়েছে: ${formatDisplayNumberOrId(targetJid)}\nএখন থেকে এখানে নিয়মিত AutoTime যাবে।`
+        );
+      }
+    }
+
+    if (lower === "time setting") {
+      const targets = await collectAllTargets(api);
+      const text = buildTimeSettingList(targets);
+      const sent = await message.reply(text);
+      const sentId = sent?.messageID || sent?.key?.id;
+      if (sentId) {
+        settingReplyMap[sentId] = true;
+        saveSettingMessages(settingReplyMap);
+      }
+      return;
+    }
+
+    if (lower === "time") {
+      const now = moment().tz("Asia/Dhaka");
+      const weather = await getCurrentWeather();
+      return message.reply(
+        `╭•┄┅════❁⏰❁════┅┄•╮\n` +
+          `   𝗖𝗨𝗥𝗥𝗘𝗡𝗧 𝗧𝗜𝗠𝗘 & 𝗪𝗘𝗔𝗧𝗛𝗘𝗥\n` +
+          `╰•┄┅════❁⏰❁════┅┄•╯\n\n` +
+          `🕒 সময়: ${now.format("hh:mm:ss A")} (${now.format("HH:mm:ss")})\n` +
+          `⏱️ ঘন্টা: ${now.format("HH")} | মিনিট: ${now.format("mm")} | সেকেন্ড: ${now.format("ss")}\n` +
+          `☁️ আকাশ: ${weather.sky}\n` +
+          `🌡️ তাপমাত্রা: ${weather.temp}`
+      );
+    }
+  },
+
+  onStart: async ({ api, message, args, event }) => {
+    const rawBody = String(event?.body || "").trim().toLowerCase();
+    if (rawBody === "time setting" || rawBody === "time") {
+      return module.exports.onChat({ api, message, event });
+    }
+
     const sub = String(args[0] || "").toLowerCase().trim();
     const now = moment().tz("Asia/Dhaka");
     const targets = await collectAllTargets(api);
 
     if (sub === "now") {
-      const slot =
-        MESSAGES_BY_MINUTE[now.format("hh:mm A")] || MESSAGES_BY_MINUTE["11:00 PM"];
+      const requestedSlot = args.slice(1).join(" ").toUpperCase().trim();
+      const slotKey =
+        requestedSlot && ALL_SLOTS[requestedSlot]
+          ? requestedSlot
+          : ALL_SLOTS[now.format("hh:mm A")]
+          ? now.format("hh:mm A")
+          : "11:00 PM";
+
+      const slot = ALL_SLOTS[slotKey];
       const res = await dispatchWithVideo(api, slot, targets);
-      if (!res.videoAttached && slot.attachmentURL) {
-        return message.reply(
-          `⚠️ ভিডিও ডাউনলোড করা যায়নি তাই মেসেজ পাঠানো হয়নি।\n🔗 URL: ${slot.attachmentURL}`
-        );
-      }
       return message.reply(
-        `✅ ভিডিওসহ AutoTime পাঠানো হয়েছে (${res.sentCount}/${targets.length} targets)`
+        `✅ [${slotKey}] AutoTime পাঠানো হয়েছে (${res.sentCount}/${getActiveTargets(targets).length} active targets)`
       );
     }
 
     return message.reply(
-      `🕒 AutoTime Active (Asia/Dhaka • Video Required)\n` +
+      `🕒 AutoTime Active (Asia/Dhaka)\n` +
         `• Now: ${now.format("hh:mm:ss A")}\n` +
-        `• Targets: ${targets.length}\n` +
-        `• ভিডিওসহ এখনই টেস্ট করতে লিখুন: auto now`
+        `• Active Targets: ${getActiveTargets(targets).length}/${targets.length}\n` +
+        `• লিস্ট দেখতে লিখুন: time setting\n` +
+        `• সময় ও আবহাওয়া দেখতে লিখুন: time\n` +
+        `• টেস্ট করতে লিখুন: auto now বা auto now 09:30 AM`
     );
   }
 };
+
+function bodyTextFallback(message) {
+  return message?.body || "";
+}
