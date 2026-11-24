@@ -6,52 +6,23 @@ const crypto = require("crypto");
 const axios = require("axios");
 const { execFile } = require("child_process");
 
-const _sv_0x10 = "Copyright © 2021 -Virus area.All rights reserved siyam virus";
-const _sv_0x20 = "siyam-virus";
-const _sv_0x30 = path.join(process.cwd(), "cache", "direct_dl_videos");
+const DL_CACHE_DIR = path.join(process.cwd(), "cache", "direct_dl_videos");
 
 try {
-  fs.ensureDirSync(_sv_0x30);
+  fs.ensureDirSync(DL_CACHE_DIR);
 } catch (_) {}
 
-function _sv_0x40(v) {
-  try {
-    return crypto.createHash("sha256").update(String(v ?? "")).digest("hex");
-  } catch (_) {
-    return "";
-  }
-}
-
-const _sv_0x50 = Object.freeze({
-  k: _sv_0x40(_sv_0x20),
-  c: _sv_0x40(_sv_0x10),
-  ok(m) {
-    const cfg = m && m.config ? m.config : null;
-    if (!cfg) return false;
-    return (
-      _sv_0x40(_sv_0x20) === this.k &&
-      _sv_0x40(_sv_0x10) === this.c &&
-      _sv_0x40(cfg.author) === this.k &&
-      _sv_0x40(cfg.credit) === this.k &&
-      _sv_0x40(cfg.credits) === this.k &&
-      _sv_0x40(cfg.copyright) === this.c &&
-      String(cfg.copyright || "").includes(_sv_0x10)
-    );
-  }
-});
-
-const _sv_0x60 =
+const CAPTION_HEADER =
   `Copyright © 2021 -Virus area.All rights reserved\n` +
   `༊࿐•—»🍭𝐂𝐄𝐎⸙𝐒𝐄𝐘𝐀𝐌𓆪彡🌈«—\n` +
-  `   Enjoy 👀💤\n\n` +
-  `${_sv_0x10}`;
+  `   Enjoy 👀💤`;
 
-function _sv_0x70(text = "") {
+function extractUrl(text = "") {
   const match = String(text).match(/https?:\/\/[^\s"'<>]+/i);
   return match ? match[0].trim() : "";
 }
 
-function _sv_0x80(url = "") {
+function extractDriveId(url = "") {
   const m1 = String(url).match(/[?&]id=([a-zA-Z0-9_-]+)/);
   if (m1) return m1[1];
   const m2 = String(url).match(/\/d\/([a-zA-Z0-9_-]+)/);
@@ -59,8 +30,8 @@ function _sv_0x80(url = "") {
   return "";
 }
 
-function _sv_0x90(url) {
-  const driveId = _sv_0x80(url);
+function buildDownloadUrls(url) {
+  const driveId = extractDriveId(url);
   if (driveId) {
     return [
       `https://drive.google.com/uc?export=download&confirm=t&id=${driveId}`,
@@ -71,7 +42,7 @@ function _sv_0x90(url) {
   return [url];
 }
 
-function _sv_0xa0(buf) {
+function isValidVideoBuffer(buf) {
   if (!Buffer.isBuffer(buf) || buf.length < 1024) return false;
   const head = buf.slice(0, 512).toString("utf8").toLowerCase().trim();
   if (
@@ -86,15 +57,15 @@ function _sv_0xa0(buf) {
   return true;
 }
 
-function _sv_0xb0(url = "") {
+function isTikTokUrl(url = "") {
   return /(?:vm\.|vt\.|m\.|www\.)?tiktok\.com/i.test(String(url));
 }
 
-function _sv_0xc0(url = "") {
+function isYouTubeUrl(url = "") {
   return /(?:youtube\.com|youtu\.be)/i.test(String(url));
 }
 
-async function _sv_0xd0(targetUrl, cachePath) {
+async function downloadBufferFromDirectUrl(targetUrl, cachePath) {
   try {
     const res = await axios.get(targetUrl, {
       responseType: "arraybuffer",
@@ -107,7 +78,7 @@ async function _sv_0xd0(targetUrl, cachePath) {
     });
 
     const buf = Buffer.from(res.data);
-    if (_sv_0xa0(buf)) {
+    if (isValidVideoBuffer(buf)) {
       if (cachePath) {
         try {
           fs.writeFileSync(cachePath, buf);
@@ -119,7 +90,7 @@ async function _sv_0xd0(targetUrl, cachePath) {
   return null;
 }
 
-function _sv_0xe0(url, outputPath) {
+function downloadWithYtDlp(url, outputPath) {
   return new Promise((resolve) => {
     const args = [
       "-f",
@@ -135,7 +106,7 @@ function _sv_0xe0(url, outputPath) {
       try {
         if (fs.existsSync(outputPath)) {
           const buf = fs.readFileSync(outputPath);
-          if (_sv_0xa0(buf)) return resolve(buf);
+          if (isValidVideoBuffer(buf)) return resolve(buf);
         }
       } catch (_) {}
       resolve(null);
@@ -143,7 +114,7 @@ function _sv_0xe0(url, outputPath) {
   });
 }
 
-async function _sv_0xf0(url, cachePath) {
+async function fetchTikTokBuffer(url, cachePath) {
   try {
     const res = await axios.post(
       "https://www.tikwm.com/api/",
@@ -161,16 +132,16 @@ async function _sv_0xf0(url, cachePath) {
       const fullPlayUrl = playUrl.startsWith("http")
         ? playUrl
         : `https://www.tikwm.com${playUrl}`;
-      const buf = await _sv_0xd0(fullPlayUrl, cachePath);
+      const buf = await downloadBufferFromDirectUrl(fullPlayUrl, cachePath);
       if (buf) return buf;
     }
   } catch (_) {}
 
-  return _sv_0xe0(url, cachePath);
+  return downloadWithYtDlp(url, cachePath);
 }
 
-async function _sv_0x110(url, cachePath) {
-  const ytDlpBuf = await _sv_0xe0(url, cachePath);
+async function fetchYouTubeBuffer(url, cachePath) {
+  const ytDlpBuf = await downloadWithYtDlp(url, cachePath);
   if (ytDlpBuf) return ytDlpBuf;
 
   try {
@@ -188,7 +159,7 @@ async function _sv_0x110(url, cachePath) {
 
     const dlUrl = res?.data?.url;
     if (dlUrl) {
-      const buf = await _sv_0xd0(dlUrl, cachePath);
+      const buf = await downloadBufferFromDirectUrl(dlUrl, cachePath);
       if (buf) return buf;
     }
   } catch (_) {}
@@ -196,124 +167,126 @@ async function _sv_0x110(url, cachePath) {
   return null;
 }
 
-async function _sv_0x120(rawUrl) {
+async function fetchVideoPayload(rawUrl) {
   const cleanUrl = String(rawUrl || "").trim();
   if (!cleanUrl) return null;
 
   const hash = crypto.createHash("md5").update(cleanUrl).digest("hex");
-  const cachePath = path.join(_sv_0x30, `${hash}.mp4`);
+  const cachePath = path.join(DL_CACHE_DIR, `${hash}.mp4`);
 
   if (fs.existsSync(cachePath)) {
     try {
       const cachedBuf = fs.readFileSync(cachePath);
-      if (_sv_0xa0(cachedBuf)) {
+      if (isValidVideoBuffer(cachedBuf)) {
         return cachedBuf;
       }
       fs.unlinkSync(cachePath);
     } catch (_) {}
   }
 
-  if (_sv_0xb0(cleanUrl)) {
-    const ttBuf = await _sv_0xf0(cleanUrl, cachePath);
+  if (isTikTokUrl(cleanUrl)) {
+    const ttBuf = await fetchTikTokBuffer(cleanUrl, cachePath);
     if (ttBuf) return ttBuf;
     return null;
   }
 
-  if (_sv_0xc0(cleanUrl)) {
-    const ytBuf = await _sv_0x110(cleanUrl, cachePath);
+  if (isYouTubeUrl(cleanUrl)) {
+    const ytBuf = await fetchYouTubeBuffer(cleanUrl, cachePath);
     if (ytBuf) return ytBuf;
     return null;
   }
 
-  const candidates = _sv_0x90(cleanUrl);
+  const candidates = buildDownloadUrls(cleanUrl);
   for (const targetUrl of candidates) {
-    const buf = await _sv_0xd0(targetUrl, cachePath);
+    const buf = await downloadBufferFromDirectUrl(targetUrl, cachePath);
     if (buf) return buf;
   }
 
   return { url: cleanUrl, filename: `${hash}.mp4` };
 }
 
-async function _sv_0x130(message, event, api, rawInput) {
-  if (!_sv_0x50.ok(_sv_0x140)) return;
+async function sendReply(payload, message, event, api) {
+  try {
+    if (typeof message?.reply === "function") {
+      return await message.reply(payload);
+    }
+    const jid = event?.threadID || event?.key?.remoteJid || message?.threadID;
+    if (jid && typeof api?.sendMessage === "function") {
+      return await api.sendMessage(payload, jid, event?.messageID || event?.key);
+    }
+  } catch (_) {}
+}
 
-  const sendFn = async (payload) => {
-    try {
-      if (typeof message?.reply === "function") {
-        return await message.reply(payload);
-      }
-      const jid = event?.threadID || event?.key?.remoteJid || message?.threadID;
-      if (jid && typeof api?.sendMessage === "function") {
-        return await api.sendMessage(payload, jid, event?.messageID || event?.key);
-      }
-    } catch (_) {}
-  };
-
-  const url = _sv_0x70(rawInput);
+async function handleVideoDownload(message, rawInput, event = {}, api = null) {
+  const url = extractUrl(rawInput);
   if (!url) {
-    return sendFn(`⚠️ দয়া করে একটি valid ভিডিও লিংক দিন।\n\n${_sv_0x10}`);
+    return sendReply("⚠️ দয়া করে একটি valid ভিডিও লিংক দিন।", message, event, api);
   }
 
-  const videoPayload = await _sv_0x120(url);
+  const videoPayload = await fetchVideoPayload(url);
   if (!videoPayload) {
-    return sendFn(
-      `⚠️ এই লিংক থেকে ভিডিও ডাউনলোড করা যায়নি (সার্ভারে yt-dlp ইনস্টল থাকলে YouTube/TikTok আরও ভালো কাজ করবে)।\n\n${_sv_0x10}`
+    return sendReply(
+      "⚠️ এই লিংক থেকে ভিডিও ডাউনলোড করা যায়নি (সার্ভারে yt-dlp ইনস্টল থাকলে YouTube/TikTok আরও ভালো কাজ করবে)।",
+      message,
+      event,
+      api
     );
   }
 
-  return sendFn({
-    body: _sv_0x60,
-    attachment: videoPayload,
-    video: videoPayload,
-    isVideo: true
-  });
+  return sendReply(
+    {
+      body: CAPTION_HEADER,
+      attachment: videoPayload,
+      video: videoPayload,
+      isVideo: true
+    },
+    message,
+    event,
+    api
+  );
 }
 
-const _sv_0x140 = {
+module.exports = {
   config: {
     name: "dl",
     aliases: ["video", "vdl", "download", "tt", "yt"],
-    version: "2.0.1",
+    version: "2.0.2",
     role: 0,
     author: "siyam-virus",
     credit: "siyam-virus",
-    credits: "siyam-virus",
-    copyright: "Copyright © 2021 -Virus area.All rights reserved siyam virus",
     description: "Download Direct, Google Drive, TikTok, and YouTube videos with custom header",
     category: "media",
     countDown: 2,
-    noPrefix: true,
-    prefix: false
+    noPrefix: true
   },
 
   onLoad: async function () {
-    if (!_sv_0x50.ok(_sv_0x140)) return;
     try {
-      fs.ensureDirSync(_sv_0x30);
+      fs.ensureDirSync(DL_CACHE_DIR);
     } catch (_) {}
   },
 
-  onChat: async ({ message, event, api }) => {
-    if (!_sv_0x50.ok(_sv_0x140)) return;
+  onChat: async ({ message, event = {}, api = null }) => {
     const body = String(event?.body || message?.body || "").trim();
     if (!body) return;
 
-    const url = _sv_0x70(body);
+    const url = extractUrl(body);
     if (!url) return;
 
     const withoutCmd = body
       .replace(/^(dl|video|vdl|download|tt|yt)\s+/i, "")
       .trim();
     if (withoutCmd === url || body.trim() === url) {
-      await _sv_0x130(message, event, api, url);
+      await handleVideoDownload(message, url, event, api);
     }
   },
 
-  onStart: async ({ message, args = [], event, api }) => {
-    if (!_sv_0x50.ok(_sv_0x140)) return;
-    const combined = (Array.isArray(args) ? args.join(" ") : "") || event?.body || message?.body || "";
-    await _sv_0x130(message, event, api, combined);
+  onStart: async ({ message, args = [], event = {}, api = null }) => {
+    const combined =
+      (Array.isArray(args) ? args.join(" ") : "") ||
+      event?.body ||
+      message?.body ||
+      "";
+    await handleVideoDownload(message, combined, event, api);
   }
 };
-
-module.exports = _sv_0x140;
