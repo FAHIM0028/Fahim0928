@@ -306,6 +306,16 @@ const onReplyMap = new Map();
 const processedMsgIds = new Set();
 const botSentMsgIds = new Set();
 
+async function shouldBlockByLimit(ctx, cmdName = "") {
+  try {
+    if (typeof global.__SIYAM_CHECK_LIMIT__ === "function") {
+      const blocked = await global.__SIYAM_CHECK_LIMIT__(ctx, cmdName);
+      return Boolean(blocked);
+    }
+  } catch (_) {}
+  return false;
+}
+
 function trackBotSentMessage(sent) {
   const id = String(sent?.key?.id || "").trim();
   if (!id) return;
@@ -1503,7 +1513,11 @@ async function startBot() {
           const replyData = onReplyMap.get(messageReply.messageID);
           const targetCmd = commands.get(String(replyData.commandName || "").toLowerCase());
           if (targetCmd && typeof targetCmd.onReply === "function") {
-            ctx.commandName = String(replyData.commandName || "").toLowerCase();
+            const replyCmdName = String(replyData.commandName || "").toLowerCase();
+            if (await shouldBlockByLimit({ ...ctx, commandName: replyCmdName }, replyCmdName)) {
+              continue;
+            }
+            ctx.commandName = replyCmdName;
             await targetCmd.onReply({ ...ctx, Reply: replyData });
           }
         }
@@ -1513,6 +1527,10 @@ async function startBot() {
             const reqRole = Number(cmdMod.config?.role || 0);
             if (adminConfig.strictPermission && role < reqRole) {
               continue;
+            }
+            if (await shouldBlockByLimit({ ...ctx, commandName: cmdName, cmd: cmdMod }, cmdName)) {
+              handledByChat = true;
+              break;
             }
             ctx.commandName = cmdName;
             const res = await cmdMod.onChat(ctx);
@@ -1545,6 +1563,9 @@ async function startBot() {
               if (role < reqRole) {
                 await message.reply("❌ এই কমান্ড ব্যবহারের অনুমতি আপনার নেই।");
               } else {
+                if (await shouldBlockByLimit({ ...ctx, commandName: resolvedName, cmd: cmdMod }, resolvedName)) {
+                  continue;
+                }
                 ctx.commandName = resolvedName;
                 ctx.args = parts.slice(1);
                 await cmdMod.onStart(ctx);
