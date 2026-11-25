@@ -305,6 +305,7 @@ const onReactionMap = new Map();
 const onReplyMap = new Map();
 const processedMsgIds = new Set();
 const botSentMsgIds = new Set();
+const recentCmdRuns = new Map();
 
 async function shouldBlockByLimit(ctx, cmdName = "") {
   try {
@@ -313,6 +314,22 @@ async function shouldBlockByLimit(ctx, cmdName = "") {
       return Boolean(blocked);
     }
   } catch (_) {}
+  return false;
+}
+
+function isDuplicateCmdRun(msgId, cmdName) {
+  const cleanId = String(msgId || "").trim();
+  const cleanCmd = String(cmdName || "").trim().toLowerCase();
+  if (!cleanId || !cleanCmd) return false;
+  const now = Date.now();
+  for (const [k, ts] of recentCmdRuns.entries()) {
+    if (now - ts > 5000) recentCmdRuns.delete(k);
+  }
+  const key = `${cleanId}:${cleanCmd}`;
+  if (recentCmdRuns.has(key)) {
+    return true;
+  }
+  recentCmdRuns.set(key, now);
   return false;
 }
 
@@ -1453,6 +1470,7 @@ async function startBot() {
         });
 
         let handledByChat = false;
+        let repliedInChatByCmd = "";
         const { attachments, primaryBuffer, mediaType } = await extractDecryptedAttachments(rawMsg, sock);
 
         const event = {
@@ -1472,25 +1490,13 @@ async function startBot() {
           mediaType
         };
 
-        const message = {
-          async reply(payload, cb) {
-            handledByChat = true;
-            return api.sendMessage(payload, remoteJid, rawMsg, cb);
-          },
-          async send(payload, cb) {
-            handledByChat = true;
-            return api.sendMessage(payload, remoteJid, cb);
-          }
-        };
-
         const role = getUserRole(senderID, rawMsg);
         const prefix = global.utils.getPrefix(remoteJid);
 
-        const ctx = {
+        const baseCtx = {
           api,
           sock,
           event,
-          message,
           args: [],
           role,
           prefix,
@@ -1498,7 +1504,7 @@ async function startBot() {
           usersData,
           threadsData,
           getLang(key, ...vals) {
-            const cmdMod = ctx.commandName ? commands.get(ctx.commandName) : null;
+            const cmdMod = baseCtx.commandName ? commands.get(baseCtx.commandName) : null;
             let tpl = cmdMod?.langs?.en?.[key] ?? key;
             if (typeof tpl === "string") {
               vals.forEach((v, idx) => {
@@ -1509,16 +1515,36 @@ async function startBot() {
           }
         };
 
+        const createMsgHelper = (ownerCmdName = "") => ({
+          async reply(payload, cb) {
+            handledByChat = true;
+            if (ownerCmdName) repliedInChatByCmd = ownerCmdName;
+            return api.sendMessage(payload, remoteJid, rawMsg, cb);
+          },
+          async send(payload, cb) {
+            handledByChat = true;
+            if (ownerCmdName) repliedInChatByCmd = ownerCmdName;
+            return api.sendMessage(payload, remoteJid, cb);
+          }
+        });
+
+        baseCtx.message = createMsgHelper("");
+
         if (messageReply?.messageID && onReplyMap.has(messageReply.messageID)) {
           const replyData = onReplyMap.get(messageReply.messageID);
-          const targetCmd = commands.get(String(replyData.commandName || "").toLowerCase());
+          const replyCmdName = String(replyData.commandName || "").toLowerCase();
+          const targetCmd = commands.get(replyCmdName);
           if (targetCmd && typeof targetCmd.onReply === "function") {
-            const replyCmdName = String(replyData.commandName || "").toLowerCase();
-            if (await shouldBlockByLimit({ ...ctx, commandName: replyCmdName }, replyCmdName)) {
+            const replyCtx = {
+              ...baseCtx,
+              commandName: replyCmdName,
+              message: createMsgHelper(replyCmdName)
+            };
+            if (await shouldBlockByLimit(replyCtx, replyCmdName)) {
               continue;
             }
-            ctx.commandName = replyCmdName;
-            await targetCmd.onReply({ ...ctx, Reply: replyData });
+            baseCtx.commandName = replyCmdName;
+            await targetCmd.onReply({ ...replyCtx, Reply: replyData });
           }
         }
 
@@ -1528,14 +1554,44 @@ async function startBot() {
             if (adminConfig.strictPermission && role < reqRole) {
               continue;
             }
-            if (await shouldBlockByLimit({ ...ctx, commandName: cmdName, cmd: cmdMod }, cmdName)) {
+            let sentByThisChatCmd = false;
+            const chatCtx = {
+              ...baseCtx,
+              commandName: cmdName,
+              api: {
+                ...api,
+                async sendMessage(payload, tid, rCb, mCb) {
+                  if (String(tid || "").trim() === remoteJid) {
+                    sentByThisChatCmd = true;
+                    repliedInChatByCmd = cmdName;
+                  }
+                  return api.sendMessage(payload, tid, rCb, mCb);
+                }
+              },
+              message: {
+                async reply(payload, cb) {
+                  handledByChat = true;
+                  sentByThisChatCmd = true;
+                  repliedInChatByCmd = cmdName;
+                  return api.sendMessage(payload, remoteJid, rawMsg, cb);
+                },
+                async send(payload, cb) {
+                  handledByChat = true;
+                  sentByThisChatCmd = true;
+                  repliedInChatByCmd = cmdName;
+                  return api.sendMessage(payload, remoteJid, cb);
+                }
+              }
+            };
+            if (await shouldBlockByLimit({ ...chatCtx, cmd: cmdMod }, cmdName)) {
               handledByChat = true;
               break;
             }
-            ctx.commandName = cmdName;
-            const res = await cmdMod.onChat(ctx);
-            if (res === true) {
+            baseCtx.commandName = cmdName;
+            const res = await cmdMod.onChat(chatCtx);
+            if (res === true || sentByThisChatCmd) {
               handledByChat = true;
+              isDuplicateCmdRun(messageID, cmdName);
             }
           }
         }
@@ -1557,18 +1613,26 @@ async function startBot() {
             : aliases.get(firstToken);
 
           if (resolvedName) {
+            if (repliedInChatByCmd === resolvedName || isDuplicateCmdRun(messageID, resolvedName)) {
+              continue;
+            }
             const cmdMod = commands.get(resolvedName);
             if (cmdMod && typeof cmdMod.onStart === "function") {
               const reqRole = Number(cmdMod.config?.role || 0);
               if (role < reqRole) {
-                await message.reply("❌ এই কমান্ড ব্যবহারের অনুমতি আপনার নেই।");
+                await baseCtx.message.reply("❌ এই কমান্ড ব্যবহারের অনুমতি আপনার নেই।");
               } else {
-                if (await shouldBlockByLimit({ ...ctx, commandName: resolvedName, cmd: cmdMod }, resolvedName)) {
+                const startCtx = {
+                  ...baseCtx,
+                  commandName: resolvedName,
+                  args: parts.slice(1),
+                  message: createMsgHelper(resolvedName)
+                };
+                if (await shouldBlockByLimit({ ...startCtx, cmd: cmdMod }, resolvedName)) {
                   continue;
                 }
-                ctx.commandName = resolvedName;
-                ctx.args = parts.slice(1);
-                await cmdMod.onStart(ctx);
+                baseCtx.commandName = resolvedName;
+                await cmdMod.onStart(startCtx);
               }
             }
           }
