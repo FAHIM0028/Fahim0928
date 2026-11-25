@@ -3,9 +3,7 @@
 const crypto = require("crypto");
 
 const G_BOLD = "\x1b[1;38;2;0;255;70m";
-const G_FRAME = "\x1b[1;38;2;0;180;50m";
 const R_BOLD = "\x1b[1;38;2;255;30;30m";
-const R_FRAME = "\x1b[1;38;2;180;15;15m";
 const RESET = "\x1b[0m";
 
 const OWNER_NAME = "siyam virus";
@@ -18,11 +16,7 @@ const EXPECTED_HASH = crypto
   .digest("hex");
 
 function failLock() {
-  console.error(
-    `${R_FRAME}======================================================${RESET}\n` +
-    `${R_BOLD}  ${LOCK_MSG}${RESET}\n` +
-    `${R_FRAME}======================================================${RESET}`
-  );
+  console.error(`${R_BOLD}[SIYAM-VIRUS EROOR] ${LOCK_MSG}${RESET}`);
   process.exit(1);
 }
 
@@ -49,25 +43,23 @@ verifyLoggerIntegrity();
 
 function siyamLoaded(cmdName, fileName) {
   verifyLoggerIntegrity();
-  console.log(
-    `${G_FRAME}======================================================${RESET}\n` +
-    `${G_BOLD}  [ SIYAM VIRUS ]  >>  ${cmdName} (${fileName})${RESET}\n` +
-    `${G_FRAME}======================================================${RESET}`
-  );
+  console.log(`${G_BOLD}[SIYAM VIRUS] ${cmdName} (${fileName})${RESET}`);
+}
+
+function siyamInfo(tag, text) {
+  verifyLoggerIntegrity();
+  console.log(`${G_BOLD}[SIYAM VIRUS] [${tag}] ${text}${RESET}`);
 }
 
 function siyamError(cmdName, errMsg) {
   verifyLoggerIntegrity();
   const detail = errMsg instanceof Error ? errMsg.message : String(errMsg || "Unknown error");
-  console.error(
-    `${R_FRAME}======================================================${RESET}\n` +
-    `${R_BOLD}  [SIYAM-VIRUS EROOR]  >>  ${cmdName} : ${detail}${RESET}\n` +
-    `${R_FRAME}======================================================${RESET}`
-  );
+  console.error(`${R_BOLD}[SIYAM-VIRUS EROOR] ${cmdName} : ${detail}${RESET}`);
 }
 
 module.exports = {
   siyamLoaded,
+  siyamInfo,
   siyamError,
   verifyLoggerIntegrity,
   LOCK_MSG
