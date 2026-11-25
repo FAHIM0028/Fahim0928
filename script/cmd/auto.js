@@ -144,7 +144,7 @@ const MESSAGES_BY_MINUTE = {
   },
   "02:00 AM": {
     message:
-      "༆-✿「সময় 2:00 AM」༊࿐•—»🍭𝐂𝐄𝐎⸙𝐒𝐄𝐘𝐀𝐌𓆪彡🌈«—•💫(✷‿✷)°🐹\n╭•┄┅════❁🌺❁════┅┄•╮\n\n✢━━━━━━━━━━━━━━━✢\n╭────────────♡彡 ︵🌻🖤༉- কারো বিরক্তের কারণ হওয়ার চেয়ে🙃একাকীত্বে হারিয়ে যাওয়া অনেক ভালো !ღ༎🙂🙂\n\n╰•┄┅════❁🌺❁════┅┄•╯\n\n 𝐂𝐫𝐞𝐚𝐭𝐨𝐫 ✨🍥🌈\n\n╭────────────♡彡 ╰➤😻🍭𝘾 𝙀 𝙊 -𝙎𝙀𝙔𝘼𝙈👀🌻\n\n╰•┄┅════❁🌺❁════┅┄•╯\n╭────────────♡彡\n╰➤😻🍭😽",
+      "༆-✿「সময় 2:00 AM」༊࿐•—»🍭𝐂𝐄𝐎⸙𝐒𝐄𝐘𝐀𝐌𓆪彡🌈«—•💫(✷‿✷)°🐹\n╭•┄┅════❁🌺❁════┅┄•╮\n\n✢━━━━━━━━━━━━━━━✢\n╭────────────♡彡 ︵🌻🖤༉- কারো বিরক্তের কারণ হওয়ার চেয়ে🙃একাকীত্বে হারিয়ে যাওয়া অনেক ভালো !ღ༎🙂🙂\n\n╰•┄┅════❁🌺❁════┅┄•╯\n\n 𝐂𝐫𝐞𝐚𝐭𝐨𝐫 ✨🍥🌈\n\n╭────────────♡彡 ╰➤😻🍭𝘾 𝙀 𝙊 -𝙎𝙀𝙔𝘼𝐌👀🌻\n\n╰•┄┅════❁🌺❁════┅┄•╯\n╭────────────♡彡\n╰➤😻🍭😽",
     attachmentURL: "https://files.catbox.moe/4r33da.mp4"
   },
   "03:00 AM": {
@@ -164,12 +164,12 @@ const MESSAGES_BY_MINUTE = {
   },
   "06:00 AM": {
     message:
-      "༆-✿「সময় 6:00 AM」༊࿐•—»🍭𝐂𝐄𝐎⸙𝐒𝐄𝐘𝐀𝐌𓆪彡🌈«—• 💫(✷‿✷)°🐹\n╭•┄┅════❁🌺❁════┅┄•╮\n\n✢━━━━━━━━━━━━━━━✢\n╭────────────♡彡_____𝄟✮⃝😅 যদি এক তরফা হতো তাহলে এক কথা ছিলো⎯⃝🥲❥ 𝄟✮͢⃟🙂≛⃝কিন্তু ভালো বাসি কথাটা সেও বলে ছিলো 𝄟✮⃝😅❤️‍🩹╰•┄┅════❁🌺❁════┅┄•╯\n\n𝐂𝐫𝐞𝐚𝐭𝐨𝐫 ✨🍥🌈\n\n╭────────────♡彡 ╰➤😻🍭𝘾 𝙀 𝙊 -𝙎𝙀𝙔𝘼𝙈👀🌻\n______________________________",
+      "༆-✿「সময় 6:00 AM」༊࿐•—»🍭𝐂𝐄𝐎⸙𝐒𝐄𝐘𝐀𝐌𓆪彡🌈«—• 💫(✷‿✷)°🐹\n╭•┄┅════❁🌺❁════┅┄•╮\n\n✢━━━━━━━━━━━━━━━✢\n╭────────────♡彡_____𝄟✮⃝😅 যদি এক তরফা হতো তাহলে এক কথা ছিলো⎯⃝🥲❥ 𝄟✮͢⃟🙂≛⃝কিন্তু ভালো বাসি কথাটা সেও বলে ছিলো 𝄟✮⃝😅❤️‍🩹╰•┄┅════❁🌺❁════┅┄•╯\n\n𝐂𝐫𝐞𝐚𝐭𝐨𝐫 ✨🍥🌈\n\n╭────────────♡彡 ╰➤😻🍭𝘾 𝙀 𝙊 -𝙎𝙀𝙔𝘼𝐌👀🌻\n______________________________",
     attachmentURL: "https://files.catbox.moe/g6nu2e.mp4"
   },
   "07:00 AM": {
     message:
-      "༆-✿「সময় 7:00 AM」༊࿐•—»🍭𝐂𝐄𝐎⸙𝐒𝐄𝐘𝐀𝐌𓆪彡🌈«—•💫(✷‿✷)°🐹\n╭•┄┅════❁🌺❁════┅┄•╮\n\n✢━━━━━━━━━━━━━━━✢\n╭────────────♡彡_____⎯͢⎯⃝💙•—তার চোখে আমিও সুন্দর ছিলাম😊✨•|•যখন আমি তার প্রয়োজন ছিলাম👉💔👌⎯͢⎯⃝💙╰•┄┅════❁🌺❁════┅┄•╯ \n\n𝐂𝐫𝐞𝐚𝐭𝐨𝐫 ✨🍥🌈\n\n╭────────────♡彡 ╰➤😻🍭𝘾 𝙀 𝙊 -𝙎𝙀𝙔𝘼𝙈👀\n______________________________",
+      "༆-✿「সময় 7:00 AM」༊࿐•—»🍭𝐂𝐄𝐎⸙𝐒𝐄𝐘𝐀𝐌𓆪彡🌈«—•💫(✷‿✷)°🐹\n╭•┄┅════❁🌺❁════┅┄•╮\n\n✢━━━━━━━━━━━━━━━✢\n╭────────────♡彡_____⎯͢⎯⃝💙•—তার চোখে আমিও সুন্দর ছিলাম😊✨•|•যখন আমি তার প্রয়োজন ছিলাম👉💔👌⎯͢⎯⃝💙╰•┄┅════❁🌺❁════┅┄•╯ \n\n𝐂𝐫𝐞𝐚𝐭𝐨𝐫 ✨🍥🌈\n\n╭────────────♡彡 ╰➤😻🍭𝘾 𝙀 𝙊 -𝙎𝙀𝙔𝘼𝐌👀\n______________________________",
     attachmentURL: "https://files.catbox.moe/ipe48w.mp4"
   },
   "08:00 AM": {
@@ -224,17 +224,17 @@ const MESSAGES_BY_MINUTE = {
   },
   "06:00 PM": {
     message:
-      "༆-✿「সময় 6:00 PM」༊࿐•—»🍭𝐂𝐄𝐎⸙𝐒𝐄𝐘𝐀𝐌𓆪彡🌈«—•💫(✷‿✷)°🐹\n╭•┄┅════❁🌺❁════┅┄•╮\n\n ✢━━━━━━━━━━━━━━━✢✢\n সিয়াম বস এখন ঘুমায় 😻🍭!🧚‍♀️ আর আমি পাহারা দিয়✢🧸🐰✢ ✢ ✢ ✢ 😻🍭!🧚‍♀️𝗜- তোরা তো  ঘুমাবি না কারন তোরা -কঠিন হাস্যকরভাবে ছ্যাঁকা খাওয়া পাবলিক 🧸\n ✢━━━━━━━━━━━━━━━✢\n\n╰•┄┅════❁🌺❁════┅┄•╯\n\n𝐂𝐫𝐞𝐚𝐭𝐨𝐫 ✨🍥🌈\n\n╭────────────♡\n彡 ╰➤😻🍭𝐂 𝙀 𝙊 -𝙎𝙀𝙔𝘼𝐌𓆪🍥🧸",
+      "༆-✿「সময় 6:00 PM」༊࿐•—»🍭𝐂𝐄𝐎⸙𝐒𝐄𝐘𝐀𝐌𓆪彡🌈«—•💫(✷‿✷)°🐹\n╭•┄┅════❁🌺❁════┅┄•╮\n\n ✢━━━━━━━━━━━━━━━✢✢\n সিয়াম বস এখন ঘুমায় 😻🍭!🧚‍♀️ আর আমি পাহারা দিয়✢🧸🐰✢ ✢ ✢ ✢ 😻🍭!🧚‍♀️𝗜- তোরা তো  ঘুমাবি না কারন তোরা -কঠিন হাস্যকরভাবে ছ্যাঁকা খাওয়া পাবলিক 🧸\n ✢━━━━━━━━━━━━━━━✢\n\n╰•┄┅════❁🌺❁════┅┄•╯\n\n𝐂𝐫𝐞𝐚𝐭𝐨𝐫 ✨🍥🌈\n\n╭────────────♡\n彡 ╰➤😻🍭𝐂 𝙀 𝙊 -𝙎𝙀𝙔𝐀𝐌𓆪🍥🧸",
     attachmentURL: "https://files.catbox.moe/6rhf4i.mp4"
   },
   "07:00 PM": {
     message:
-      "༆-✿「সময় 7:00 PM」༊࿐•—»🍭𝐂𝐄𝐎⸙𝐒𝐄𝐘𝐀𝐌𓆪彡🌈«—• 💫(✷‿✷)°🐹\n╭•┄┅════❁🌺❁════┅┄•╮\n\n✢━━━━━━━━━━━━━━━✢\n╭────────────♡彡╰➤\n🌈💫n𝗟𝗶𝗳𝗲 𝗶𝘀 𝗯𝗲𝗮𝘂𝘁𝗶𝗳𝘂𝗹 𝗶𝗳 𝘆𝗼𝘂 𝗗𝗼𝗻𝘁 𝗙𝗮𝗹𝗹 𝗶𝗻𝗟𝗼𝘃𝗲 ♡︎_জীবন সুন্দর যদি কারো মায়ায় না পড়ো -🙂🌈💝\n✢━━━━━━━━━━━━━━━✢\n\n╰•┄┅════❁🌺❁════┅┄•╯ \n\n𝐂𝐫𝐞𝐚𝐭𝐨𝐫 ✨🍥🌈\n\n╭────────────♡\n彡 ╰➤😻🍭𝐂 𝙀 𝙊 -𝙎𝙀𝙔𝘼𝐌𓆪🍥🧸",
+      "༆-✿「সময় 7:00 PM」༊࿐•—»🍭𝐂𝐄𝐎⸙𝐒𝐄𝐘𝐀𝐌𓆪彡🌈«—• 💫(✷‿✷)°🐹\n╭•┄┅════❁🌺❁════┅┄•╮\n\n✢━━━━━━━━━━━━━━━✢\n╭────────────♡彡╰➤\n🌈💫n𝗟𝗶𝗳𝗲 𝗶𝘀 𝗯𝗲𝗮𝘂𝘁𝗶𝗳𝘂𝗹 𝗶𝗳 𝘆𝗼𝘂 𝗗𝗼𝗻𝘁 𝗙𝗮𝗹𝗹 𝗶𝗻𝗟𝗼𝘃𝗲 ♡︎_জীবন সুন্দর যদি কারো মায়ায় না পড়ো -🙂🌈💝\n✢━━━━━━━━━━━━━━━✢\n\n╰•┄┅════❁🌺❁════┅┄•╯ \n\n𝐂𝐫𝐞𝐚𝐭𝐨𝐫 ✨🍥🌈\n\n╭────────────♡\n彡 ╰➤😻🍭𝐂 𝙀 𝙊 -𝙎𝙀𝙔𝐀𝐌𓆪🍥🧸",
     attachmentURL: "https://files.catbox.moe/6h5go8.mp4"
   },
   "08:00 PM": {
     message:
-      "༆-✿「সময় 8:00 PM」༊࿐•—»🍭𝐂𝐄𝐎⸙𝐒𝐄𝐘𝐀𝐌𓆪彡🌈«—•💫(✷‿✷)°🐹\n╭•┄┅════❁🌺❁════┅┄•╮\n\n✢━━━━━━━━━━━━━━━✢\n✢━━━━━━━━━━━━━━━✢\n🧸𝙈𝙮 𝘿𝙧𝙚𝙖𝙢𝙨 𝘿𝙤 𝙣𝙤𝙩 𝘾𝙤𝙢𝙚🌸     𝙩𝙧𝙪𝙚 𝙡𝙣 𝙡𝙢𝙖𝙜𝙞𝙣𝙖𝙩𝙞𝙤𝙣__🌼❥\n✢━━━━━━━━━━━━━━━✢\n༊আমার༊স্বপ্নগুলো༊তো༊কল্পনাতেই ভালো༊মানায়༊বাস্তবে༊না༉彡🌺\n\n╰•┄┅════❁🌺❁════┅┄•╯  \n\n𝐂𝐫𝐞𝐚𝐭𝐨𝐫 ✨🍥🌈\n\n╭────────────♡\n彡 ╰➤😻🍭𝐂 𝙀 𝙊 -𝙎𝙀𝙔𝘼𝐌𓆪🍥🧸",
+      "༆-✿「সময় 8:00 PM」༊࿐•—»🍭𝐂𝐄𝐎⸙𝐒𝐄𝐘𝐀𝐌𓆪彡🌈«—•💫(✷‿✷)°🐹\n╭•┄┅════❁🌺❁════┅┄•╮\n\n✢━━━━━━━━━━━━━━━✢\n✢━━━━━━━━━━━━━━━✢\n🧸𝙈𝙮 𝘿𝙧𝙚𝙖𝙢𝙨 𝘿𝙤 𝙣𝙤𝙩 𝘾𝙤𝙢𝙚🌸     𝙩𝙧𝙪𝙚 𝙡𝙣 𝙡𝙢𝙖𝙜𝙞𝙣𝙖𝙩𝙞𝙤𝙣__🌼❥\n✢━━━━━━━━━━━━━━━✢\n༊আমার༊স্বপ্নগুলো༊তো༊কল্পনাতেই ভালো༊মানায়༊বাস্তবে༊না༉彡🌺\n\n╰•┄┅════❁🌺❁════┅┄•╯  \n\n𝐂𝐫𝐞𝐚𝐭𝐨𝐫 ✨🍥🌈\n\n╭────────────♡\n彡 ╰➤😻🍭𝐂 𝙀 𝙊 -𝙎𝙀𝙔𝐀𝐌𓆪🍥🧸",
     attachmentURL: "https://files.catbox.moe/xnfbr3.mp4"
   },
   "09:00 PM": {
@@ -261,7 +261,8 @@ const ALL_SLOTS = {
 
 let autoIntervalHandle = null;
 let isDispatchingSlot = false;
-let lastListedTargets = [];
+let lastActiveSettingTargets = [];
+let lastRemovedTargets = [];
 const recentHandledMsgIds = new Set();
 
 function markChatEventHandled(msgId) {
@@ -707,13 +708,13 @@ async function resolveContactDetails(api, jid) {
 }
 
 async function buildRemovedListText(api, allTargets) {
-  const removedList = [];
-  let serial = 0;
+  const removedTargets = allTargets.filter((jid) => excludedTargets.has(String(jid)));
+  lastRemovedTargets = [...removedTargets];
 
-  for (let idx = 0; idx < allTargets.length; idx++) {
-    const jid = allTargets[idx];
-    if (!excludedTargets.has(String(jid))) continue;
-    serial++;
+  const removedList = [];
+  for (let i = 0; i < removedTargets.length; i++) {
+    const jid = removedTargets[i];
+    const serial = i + 1;
     const info = await resolveContactDetails(api, jid);
     if (isGroupTarget(jid)) {
       removedList.push(`${serial}. ${info.name} — ${info.idLabel} (❌ OFF)`);
@@ -735,32 +736,29 @@ async function buildRemovedListText(api, allTargets) {
 }
 
 async function buildTimeSettingList(api, allTargets) {
-  lastListedTargets = [...allTargets];
+  const activeTargets = getActiveTargets(allTargets);
+  lastActiveSettingTargets = [...activeTargets];
 
   const inboxList = [];
   const groupList = [];
 
-  for (let idx = 0; idx < allTargets.length; idx++) {
-    const jid = allTargets[idx];
+  for (let idx = 0; idx < activeTargets.length; idx++) {
+    const jid = activeTargets[idx];
     const serial = idx + 1;
-    const isExcluded = excludedTargets.has(String(jid));
-    const statusText = isExcluded ? "❌ OFF" : "✅ ON";
     const info = await resolveContactDetails(api, jid);
 
     if (isGroupTarget(jid)) {
-      groupList.push(`${serial}. ${info.name} — ${info.idLabel} (${statusText})`);
+      groupList.push(`${serial}. ${info.name} — ${info.idLabel} (✅ ON)`);
     } else {
-      inboxList.push(`${serial}. ${info.name} | ${info.idLabel} (${statusText})`);
+      inboxList.push(`${serial}. ${info.name} | ${info.idLabel} (✅ ON)`);
     }
   }
-
-  const activeCount = getActiveTargets(allTargets).length;
 
   return (
     `╭•┄┅════❁⚙️❁════┅┄•╮\n` +
     `   🕒 𝗔𝗨𝗧𝗢 𝗧𝗜𝗠𝗘 𝗦𝗘𝗧𝗧𝗜𝗡𝗚\n` +
     `╰•┄┅════❁⚙️❁════┅┄•╯\n\n` +
-    `📊 Active: ${activeCount}/${allTargets.length}\n\n` +
+    `📊 Active: ${activeTargets.length}/${allTargets.length}\n\n` +
     `📥 𝗜𝗻𝗯𝗼𝘅 𝗟𝗶𝘀𝘁 (${inboxList.length}):\n` +
     `${inboxList.length ? inboxList.join("\n") : "• কোনো ইনবক্স পাওয়া যায়নি"}\n\n` +
     `👥 𝗚𝗿𝗼𝘂𝗽 𝗟𝗶𝘀𝘁 (${groupList.length}):\n` +
@@ -771,14 +769,16 @@ async function buildTimeSettingList(api, allTargets) {
   );
 }
 
-function resolveTargetInput(inputStr) {
+function resolveTargetInput(inputStr, mode = "active") {
   const raw = String(inputStr || "").trim();
   if (!raw) return "";
 
+  const pool = mode === "removed" ? lastRemovedTargets : lastActiveSettingTargets;
+
   if (/^\d+$/.test(raw) && raw.length <= 4) {
     const numIndex = Number(raw);
-    if (numIndex >= 1 && numIndex <= lastListedTargets.length) {
-      return lastListedTargets[numIndex - 1];
+    if (numIndex >= 1 && numIndex <= pool.length) {
+      return pool[numIndex - 1];
     }
   }
 
@@ -786,7 +786,7 @@ function resolveTargetInput(inputStr) {
 
   const digits = raw.replace(/\D/g, "");
   if (digits) {
-    const matched = lastListedTargets.find((t) => String(t).includes(digits));
+    const matched = pool.find((t) => String(t).includes(digits));
     if (matched) return matched;
     return `${digits}@s.whatsapp.net`;
   }
@@ -804,11 +804,11 @@ function splitBulkTokens(rawArgsStr) {
 module.exports = {
   config: {
     name: "auto",
-    version: "2.9.0",
+    version: "3.0.0",
     role: 0,
     author: "Siyamvirus",
     credit: "Siyamvirus",
-    description: "AutoTime with half-hour slots, time setting reply control, shortcut/bulk add-remove, contact names, and live time/weather",
+    description: "AutoTime with half-hour slots, time setting reply control, ls removed list, and live time/weather",
     category: "autotime",
     countDown: 2,
     noPrefix: true
@@ -836,12 +836,19 @@ module.exports = {
       event?.contextInfo?.stanzaId ||
       "";
 
-    if (repliedMsgId && settingReplyMap[repliedMsgId]) {
+    const replyType = repliedMsgId ? settingReplyMap[repliedMsgId] : "";
+
+    if (replyType) {
       if (lower === "ls") {
         if (markChatEventHandled(event?.messageID)) return true;
         const targets = await collectAllTargets(api);
         const removedText = await buildRemovedListText(api, targets);
-        await message.reply(removedText);
+        const sent = await message.reply(removedText);
+        const sentId = sent?.messageID || sent?.key?.id;
+        if (sentId) {
+          settingReplyMap[sentId] = "removed";
+          saveSettingMessages(settingReplyMap);
+        }
         return true;
       }
 
@@ -855,7 +862,7 @@ module.exports = {
         const seenJids = new Set();
 
         for (const tok of tokens) {
-          const targetJid = resolveTargetInput(tok);
+          const targetJid = resolveTargetInput(tok, "active");
           if (targetJid && !seenJids.has(String(targetJid))) {
             seenJids.add(String(targetJid));
             excludedTargets.add(String(targetJid));
@@ -881,9 +888,10 @@ module.exports = {
         const tokens = splitBulkTokens(addMatch[1]);
         const resolvedList = [];
         const seenJids = new Set();
+        const mode = replyType === "removed" ? "removed" : "active";
 
         for (const tok of tokens) {
-          const targetJid = resolveTargetInput(tok);
+          const targetJid = resolveTargetInput(tok, mode);
           if (targetJid && !seenJids.has(String(targetJid))) {
             seenJids.add(String(targetJid));
             excludedTargets.delete(String(targetJid));
@@ -912,7 +920,7 @@ module.exports = {
       const sent = await message.reply(text);
       const sentId = sent?.messageID || sent?.key?.id;
       if (sentId) {
-        settingReplyMap[sentId] = true;
+        settingReplyMap[sentId] = "setting";
         saveSettingMessages(settingReplyMap);
       }
       return true;
