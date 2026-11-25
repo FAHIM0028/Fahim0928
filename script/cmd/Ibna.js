@@ -1,3 +1,5 @@
+"use strict";
+
 const fs = require("fs-extra");
 const path = require("path");
 const axios = require("axios");
@@ -165,19 +167,61 @@ function detectExtension(type, url = "") {
   return ".bin";
 }
 
-async function cacheMediaAttachments(messageID, attachments) {
-  if (!Array.isArray(attachments) || attachments.length === 0) return [];
+function toBuffer(raw) {
+  if (!raw) return null;
+  if (Buffer.isBuffer(raw) && raw.length > 0) return raw;
+  if (raw?.type === "Buffer" && Array.isArray(raw?.data) && raw.data.length > 0) {
+    return Buffer.from(raw.data);
+  }
+  if (ArrayBuffer.isView(raw) && raw.byteLength > 0) {
+    return Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength);
+  }
+  return null;
+}
+
+async function cacheMediaAttachments(messageID, attachments, fallbackBuffer = null, fallbackMediaType = "") {
+  const list = Array.isArray(attachments) && attachments.length > 0
+    ? attachments
+    : fallbackBuffer
+    ? [{ type: fallbackMediaType || "file", buffer: fallbackBuffer }]
+    : [];
+
+  if (list.length === 0) return [];
   ensureStorage();
   const savedMedia = [];
 
-  for (let i = 0; i < attachments.length; i++) {
-    const att = attachments[i];
+  for (let i = 0; i < list.length; i++) {
+    const att = list[i];
     if (!att) continue;
-    const rawType = String(att.type || att.mimetype || "file").toLowerCase();
+    const rawType = String(att.type || att.mimetype || fallbackMediaType || "file").toLowerCase();
     const url = att.url || (att.payload && att.payload.url) || "";
     const stickerID = att.stickerID || (att.payload && att.payload.stickerID) || null;
+    const directBuf = toBuffer(att.buffer) || (i === 0 ? toBuffer(fallbackBuffer) : null);
+    const isAudio = rawType.includes("audio") || rawType.includes("voice") || rawType.includes("ptt");
+    const isPhoto = rawType.includes("photo") || rawType.includes("image");
+    const isVideo = rawType.includes("video");
+    const isSticker = rawType.includes("sticker");
 
-    if (!url && !stickerID) continue;
+    if (!url && !stickerID && !directBuf) continue;
+
+    if (directBuf) {
+      const ext = detectExtension(rawType, url);
+      const fileName = `msg_${messageID}_${i}_${Date.now()}${ext}`;
+      const filePath = path.join(mediaCacheDir, fileName);
+      try {
+        fs.writeFileSync(filePath, directBuf);
+        savedMedia.push({
+          type: rawType,
+          filePath,
+          stickerID,
+          isAudio,
+          isPhoto,
+          isVideo,
+          isSticker
+        });
+        continue;
+      } catch (e) {}
+    }
 
     if (url) {
       const ext = detectExtension(rawType, url);
@@ -190,9 +234,10 @@ async function cacheMediaAttachments(messageID, attachments) {
           type: rawType,
           filePath,
           stickerID,
-          isAudio: rawType.includes("audio") || rawType.includes("voice") || rawType.includes("ptt"),
-          isPhoto: rawType.includes("photo") || rawType.includes("image"),
-          isSticker: rawType.includes("sticker")
+          isAudio,
+          isPhoto,
+          isVideo,
+          isSticker
         });
         continue;
       } catch (e) {}
@@ -203,9 +248,10 @@ async function cacheMediaAttachments(messageID, attachments) {
       filePath: "",
       url,
       stickerID,
-      isAudio: rawType.includes("audio") || rawType.includes("voice") || rawType.includes("ptt"),
-      isPhoto: rawType.includes("photo") || rawType.includes("image"),
-      isSticker: rawType.includes("sticker")
+      isAudio,
+      isPhoto,
+      isVideo,
+      isSticker
     });
   }
 
@@ -220,12 +266,17 @@ async function storeIncomingMessage(event) {
   const msgId = String(event.messageID);
   const rawAttachments = Array.isArray(event.attachments) ? event.attachments : [];
   const attachments = rawAttachments.map((att) => ({
-    type: att.type || att.mimetype || "file",
+    type: att.type || att.mimetype || event.mediaType || "file",
     url: att.url || (att.payload && att.payload.url) || "",
     stickerID: att.stickerID || (att.payload && att.payload.stickerID) || null
   }));
 
-  const savedMedia = await cacheMediaAttachments(msgId, attachments);
+  const savedMedia = await cacheMediaAttachments(
+    msgId,
+    rawAttachments,
+    event.buffer || null,
+    event.mediaType || ""
+  );
 
   if (msgMap.size > 2500) {
     const oldestKey = msgMap.keys().next().value;
@@ -552,7 +603,6 @@ async function handleUnsentAlert({ api, event }) {
 
   let contentPreview = "[Message was sent before bot cached it]";
   let hasVoice = false;
-  let hasPhoto = false;
 
   if (saved) {
     const mediaList = Array.isArray(saved.savedMedia) && saved.savedMedia.length
@@ -565,10 +615,6 @@ async function handleUnsentAlert({ api, event }) {
       const t = String(a?.type || "").toLowerCase();
       return Boolean(a?.isAudio) || t.includes("audio") || t.includes("voice") || t.includes("ptt");
     });
-    hasPhoto = mediaList.some((a) => {
-      const t = String(a?.type || "").toLowerCase();
-      return Boolean(a?.isPhoto) || t.includes("photo") || t.includes("image");
-    });
 
     if (saved.body && saved.body.trim()) {
       contentPreview = saved.body.trim();
@@ -577,6 +623,7 @@ async function handleUnsentAlert({ api, event }) {
         const t = String(a.type || "file").toLowerCase();
         if (a.isAudio || t.includes("audio") || t.includes("voice") || t.includes("ptt")) return "voice";
         if (a.isPhoto || t.includes("photo") || t.includes("image")) return "photo";
+        if (a.isVideo || t.includes("video")) return "video";
         if (a.isSticker || t.includes("sticker")) return "sticker";
         return a.type || "file";
       });
@@ -584,6 +631,8 @@ async function handleUnsentAlert({ api, event }) {
         ? "[Sticker]"
         : types.includes("photo")
         ? "[Photo]"
+        : types.includes("video")
+        ? "[video]"
         : types.includes("voice")
         ? "[Voice]"
         : `[${types.join(", ")}]`;
@@ -635,6 +684,7 @@ async function handleUnsentAlert({ api, event }) {
             {
               body: hasVoice ? `🎤 ডিলিট হওয়া ভয়েস (${thiefName}):` : `🔊 ডিলিট হওয়া অডিও (${thiefName}):`,
               attachment: audioStream,
+              isAudio: true,
               ptt: true
             },
             threadID
@@ -643,7 +693,8 @@ async function handleUnsentAlert({ api, event }) {
           await api.sendMessage(
             {
               body: `🎤 ডিলিট হওয়া ভয়েস (${thiefName}):`,
-              attachment: fs.createReadStream(audioPath)
+              attachment: fs.createReadStream(audioPath),
+              isAudio: true
             },
             threadID
           );
@@ -661,7 +712,7 @@ module.exports = {
   config: _cLock.guard({
     name: "ibna",
     aliases: [],
-    version: "1.7",
+    version: "1.8",
     author: "Siyamvirus",
     credit: "Siyamvirus",
     noPrefix: true,
