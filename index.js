@@ -14,6 +14,61 @@ const {
 const pino = require("pino");
 const qrcode = require("qrcode-terminal");
 
+const LOCK_ERROR_TEXT = "Locked because you change owner information contract siyam virus : 01940984562";
+const LOCK_RED_BOLD = "\x1b[1;38;2;255;30;30m";
+const LOCK_RED_FRAME = "\x1b[1;38;2;180;15;15m";
+const LOCK_RESET = "\x1b[0m";
+
+function enforceSiyamLoggerLock() {
+  let loggerMod = null;
+  try {
+    const loggerPath = path.join(process.cwd(), "siyamLogger.js");
+    if (!fs.existsSync(loggerPath)) {
+      throw new Error("Missing siyamLogger.js");
+    }
+    const rawCode = fs.readFileSync(loggerPath, "utf8");
+    const hasName = /siyam\s*virus/i.test(rawCode);
+    const hasContact = rawCode.includes("01940984562");
+    const hasLockMsg = rawCode.includes(LOCK_ERROR_TEXT);
+
+    if (!hasName || !hasContact || !hasLockMsg) {
+      throw new Error("Logger owner info modified");
+    }
+
+    delete require.cache[require.resolve(loggerPath)];
+    loggerMod = require(loggerPath);
+
+    if (
+      typeof loggerMod?.siyamLoaded !== "function" ||
+      typeof loggerMod?.siyamError !== "function" ||
+      typeof loggerMod?.verifyLoggerIntegrity !== "function"
+    ) {
+      throw new Error("Logger exports modified");
+    }
+
+    loggerMod.verifyLoggerIntegrity();
+  } catch (_) {
+    console.error(
+      `${LOCK_RED_FRAME}======================================================${LOCK_RESET}\n` +
+      `${LOCK_RED_BOLD}  ${LOCK_ERROR_TEXT}${LOCK_RESET}\n` +
+      `${LOCK_RED_FRAME}======================================================${LOCK_RESET}`
+    );
+    process.exit(1);
+  }
+
+  return loggerMod;
+}
+
+const siyamLogger = enforceSiyamLoggerLock();
+const siyamLoaded = (cmdName, fileName) => {
+  enforceSiyamLoggerLock();
+  siyamLogger.siyamLoaded(cmdName, fileName);
+};
+const siyamError = (cmdName, errMsg) => {
+  enforceSiyamLoggerLock();
+  siyamLogger.siyamError(cmdName, errMsg);
+};
+
 const _cLock = Object.freeze({
   owner: "Siyamvirus",
   sig: crypto.createHash("sha256").update("Siyamvirus").digest("hex"),
@@ -405,6 +460,7 @@ global.usersData = usersData;
 global.threadsData = threadsData;
 
 function loadCommands() {
+  enforceSiyamLoggerLock();
   commands.clear();
   aliases.clear();
   eventsMap.clear();
@@ -438,9 +494,9 @@ function loadCommands() {
           }
         }
 
-        console.log(`[LOADED] ${cmdName} (${file})`);
+        siyamLoaded(cmdName, file);
       } catch (err) {
-        console.error(`[ERROR] Failed loading ${file}:`, err.message);
+        siyamError(file, err);
       }
     }
   }
@@ -1133,6 +1189,7 @@ function getUserRole(senderJid, rawMsg = null) {
 }
 
 async function startBot() {
+  enforceSiyamLoggerLock();
   loadCommands();
 
   const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
@@ -1632,7 +1689,11 @@ async function startBot() {
                   continue;
                 }
                 baseCtx.commandName = resolvedName;
-                await cmdMod.onStart(startCtx);
+                try {
+                  await cmdMod.onStart(startCtx);
+                } catch (cmdErr) {
+                  siyamError(resolvedName, cmdErr);
+                }
               }
             }
           }
