@@ -10,6 +10,7 @@ const CACHE_DIR = path.join(process.cwd(), "cache", "autotime_videos");
 const DATA_DIR = path.join(process.cwd(), "cache", "autotime_data");
 const EXCLUDED_FILE = path.join(DATA_DIR, "excluded_targets.json");
 const SETTING_REPLIES_FILE = path.join(DATA_DIR, "setting_messages.json");
+const SENT_SLOTS_FILE = path.join(DATA_DIR, "sent_slots.json");
 
 fs.ensureDirSync(CACHE_DIR);
 fs.ensureDirSync(DATA_DIR);
@@ -53,8 +54,31 @@ function saveSettingMessages(obj) {
   } catch (_) {}
 }
 
+function loadSentSlots() {
+  try {
+    if (fs.existsSync(SENT_SLOTS_FILE)) {
+      const obj = JSON.parse(fs.readFileSync(SENT_SLOTS_FILE, "utf8"));
+      if (obj && typeof obj === "object") return obj;
+    }
+  } catch (_) {}
+  return {};
+}
+
+function saveSentSlots(obj) {
+  try {
+    const keys = Object.keys(obj);
+    if (keys.length > 60) {
+      for (const oldKey of keys.slice(0, keys.length - 60)) {
+        delete obj[oldKey];
+      }
+    }
+    fs.writeFileSync(SENT_SLOTS_FILE, JSON.stringify(obj, null, 2));
+  } catch (_) {}
+}
+
 let excludedTargets = loadExcludedTargets();
 let settingReplyMap = loadSettingMessages();
+let sentSlotHistory = loadSentSlots();
 
 function formatExtraDesign(timeLabel, bodyText) {
   return (
@@ -130,12 +154,12 @@ const MESSAGES_BY_MINUTE = {
   },
   "04:00 AM": {
     message:
-      "༆-✿「সময় 4:00 AM」༊࿐•—»🍭𝐂𝐄𝐎⸙𝐒𝐄𝐘𝐀𝐌𓆪彡🌈«—•💫(✷‿✷)°🐹\n╭•┄┅════❁🌺❁════┅┄•╮\n\n✢━━━━━━━━━━━━━━━✢\n╭────────────♡彡_____🌸💚–সম্পর্কের নাম যাই হোক না কেন–💙🌼.🖤🥀মন খারাপের সময় যে /পাশে থাকে🌺🌼🌺💞সেই প্রিয়  মানুষ ❥━➸➽❥🖤\n\n╰•┄┅════❁🌺❁════┅┄•╯\n\n 𝐂𝐫𝐞𝐚𝐭𝐨𝐫 ✨🍥🌈\n\n╭────────────♡彡 ╰➤😻🍭𝘾 𝙀 𝙊 -𝙎𝙀𝙔𝘼𝐌👀🌻\n_________________________",
+      "༆-✿「সময় 4:00 AM」༊࿐•—»🍭𝐂𝐄𝐎⸙𝐒𝐄𝐘𝐀𝐌𓆪彡🌈«—•💫(✷‿✷)°🐹\n╭•┄┅════❁🌺❁════┅┄•╮\n\n✢━━━━━━━━━━━━━━━✢\n╭────────────♡彡_____🌸💚–সম্পর্কের নাম যাই হোক না কেন–💙🌼.🖤🥀মন খারাপের সময় যে /পাশে থাকে🌺🌼🌺💞সেই প্রিয়  মানুষ ❥━➸➽❥🖤\n\n╰•┄┅════❁🌺❁════┅┄•╯\n\n 𝐂𝐫𝐞𝐚𝐭𝐨𝐫 ✨🍥🌈\n\n╭────────────♡彡 ╰➤😻🍭𝘾 𝙀 𝙊 -𝙎𝙀𝙔𝘼𝙈👀🌻\n_________________________",
     attachmentURL: "https://files.catbox.moe/johb76.mp4"
   },
   "05:00 AM": {
     message:
-      "༆-✿「সময় 5:00 AM」༊࿐•—»🍭𝐂𝐄𝐎⸙𝐒𝐄𝐘𝐀𝐌𓆪彡🌈«—•  💫(✷‿✷)°🐹\n╭•┄┅════❁🌺❁════┅┄•╮\n\n✢━━━━━━━━━━━━━━━✢\n╭────────────♡彡_____倫—•♡︎ সাইকোলজি বলে আপনি যখন কারো কথা মন থেকে ভাবেন পৃথিবীর অন্য প্রান্তে বসে সেই মানুষটা ও আপনার কথাই ভাবে🥺✨🎀\n\n╰•┄┅════❁🌺❁════┅┄•╯\n\n 𝐂𝐫𝐞𝐚𝐭𝐨𝐫 ✨🍥🌈\n\n╭────────────♡彡 ╰➤😻🍭𝘾 𝙀 𝙊 -𝙎𝙀𝙔𝘼𝐌👀🌻\n______________________________",
+      "༆-✿「সময় 5:00 AM」༊࿐•—»🍭𝐂𝐄𝐎⸙𝐒𝐄𝐘𝐀𝐌𓆪彡🌈«—•  💫(✷‿✷)°🐹\n╭•┄┅════❁🌺❁════┅┄•╮\n\n✢━━━━━━━━━━━━━━━✢\n╭────────────♡彡_____倫—•♡︎ সাইকোলজি বলে আপনি যখন কারো কথা মন থেকে ভাবেন পৃথিবীর অন্য প্রান্তে বসে সেই মানুষটা ও আপনার কথাই ভাবে🥺✨🎀\n\n╰•┄┅════❁🌺❁════┅┄•╯\n\n 𝐂𝐫𝐞𝐚𝐭𝐨𝐫 ✨🍥🌈\n\n╭────────────♡彡 ╰➤😻🍭𝘾 𝙀 𝙊 -𝙎𝙀𝙔𝘼𝙈👀🌻\n______________________________",
     attachmentURL: "https://files.catbox.moe/wjva2a.mp4"
   },
   "06:00 AM": {
@@ -150,12 +174,12 @@ const MESSAGES_BY_MINUTE = {
   },
   "08:00 AM": {
     message:
-      "༆-✿「সময় 8:00 AM」༊࿐•—»🍭𝐂𝐄𝐎⸙𝐒𝐄𝐘𝐀𝐌𓆪彡🌈«—• 💫(✷‿✷)°🐹\n╭•┄┅════❁🌺❁════┅┄•╮\n\n✢━━━━━━━━━━━━━━━✢\n╭────────────♡彡_____𒁍๛⃝ভা্ঁগ্য্ঁ ➤⃚፝͜͡❥̈́͜͡⃝টা্ঁও্ঁ এ্ঁক্ঁদি্ঁন্ঁ ক্লা্ঁন্ত্ঁ হ্ঁয়ে্ঁ 🌺ব্ঁল্ঁবে্ঁ যা্ঁ তো্ঁকে্ঁ‣᭄মু্ঁক্তি্ঁ⎯͢⁹¹⁸ ⸙দি্ঁলা্ঁম্ঁ😞😅╰•┄┅════❁🌺❁════┅┄•╯\n\n𝐂𝐫𝐞𝐚𝐭𝐨𝐫 ✨🍥🌈\n\n╭────────────♡彡 ╰➤😻🍭𝘾 𝙀 𝙊 -𝙎𝙀𝙔𝘼𝐌👀🌻\n______________________________",
+      "༆-✿「সময় 8:00 AM」༊࿐•—»🍭𝐂𝐄𝐎⸙𝐒𝐄𝐘𝐀𝐌𓆪彡🌈«—• 💫(✷‿✷)°🐹\n╭•┄┅════❁🌺❁════┅┄•╮\n\n✢━━━━━━━━━━━━━━━✢\n╭────────────♡彡_____𒁍๛⃝ভা্ঁগ্য্ঁ ➤⃚፝͜͡❥̈́͜͡⃝টা্ঁও্ঁ এ্ঁক্ঁদি্ঁন্ঁ ক্লা্ঁন্ত্ঁ হ্ঁয়ে্ঁ 🌺ব্ঁল্ঁবে্ঁ যা্ঁ তো্ঁকে্ঁ‣᭄মু্ঁক্তি্ঁ⎯͢⁹¹⁸ ⸙দি্ঁলা্ঁম্ঁ😞😅╰•┄┅════❁🌺❁════┅┄•╯\n\n𝐂𝐫𝐞𝐚𝐭𝐨𝐫 ✨🍥🌈\n\n╭────────────♡彡 ╰➤😻🍭𝘾 𝙀 𝙊 -𝙎𝙀𝙔𝘼𝙈👀🌻\n______________________________",
     attachmentURL: "https://files.catbox.moe/yx4yt0.mp4"
   },
   "09:00 AM": {
     message:
-      "༆-✿「সময় 9:00 AM」༊࿐•—»🍭𝐂𝐄𝐎⸙𝐒𝐄𝐘𝐀𝐌𓆪彡🌈«—•💫(✷‿✷)°🐹\n╭•┄┅════❁🌺❁════┅┄•╮\n\n✢━━━━━━━━━━━━━━━✢\n╭────────────♡彡 _____⎯͢⎯⃝♡ভালোবাসা কোন বিলাসিতা বা শখ নয় ভালোবাসা হচ্ছে একটা মানুষের  প্রতি নিঃস্বার্থ অনুভূতি🩷⃝✿࿐╰•┄┅════❁🌺❁════┅┄•╯\n\n𝐂𝐫𝐞𝐚𝐭𝐨𝐫 ✨🍥🌈\n\n╭────────────♡彡 ╰➤😻🍭𝘾 𝙀 𝙊 -𝙎𝙀𝙔𝘼𝐌👀🌻\n______________________________",
+      "༆-✿「সময় 9:00 AM」༊࿐•—»🍭𝐂𝐄𝐎⸙𝐒𝐄𝐘𝐀𝐌𓆪彡🌈«—•💫(✷‿✷)°🐹\n╭•┄┅════❁🌺❁════┅┄•╮\n\n✢━━━━━━━━━━━━━━━✢\n╭────────────♡彡 _____⎯͢⎯⃝♡ভালোবাসা কোন বিলাসিতা বা শখ নয় ভালোবাসা হচ্ছে একটা মানুষের  প্রতি নিঃস্বার্থ অনুভূতি🩷⃝✿࿐╰•┄┅════❁🌺❁════┅┄•╯\n\n𝐂𝐫𝐞𝐚𝐭𝐨𝐫 ✨🍥🌈\n\n╭────────────♡彡 ╰➤😻🍭𝘾 𝙀 𝙊 -𝙎𝙀𝙔𝘼𝙈👀🌻\n______________________________",
     attachmentURL: "https://files.catbox.moe/m4kr62.mp4"
   },
   "10:00 AM": {
@@ -170,7 +194,7 @@ const MESSAGES_BY_MINUTE = {
   },
   "12:00 PM": {
     message:
-      "༆-✿「সময় 12:00 PM」༊࿐•—»🍭𝐂𝐄𝐎⸙𝐒𝐄𝐘𝐀𝐌𓆪彡🌈«—•💫(✷‿✷)°🐹\n╭•┄┅════❁🌺❁════┅┄•╮\n\n✢━━━━━━━━━━━━━━━✢\n╭────────────♡彡_____👀🩵🍂🥀𝄞⋆⃝⋆⃝𝄞♡🥀🍂কেউ প্রেম করতে চাইলে 𝄞⋆⃝⋆⃝𝄞♡🥀🍂🥀𝄞⋆⃝⋆⃝𝄞♡🥀🍂নাম ঠিকানা😇🍂🥀𝄞⋆⃝⋆⃝𝄞♡🥀🍂🍂🥀𝄞⋆⃝⋆⃝𝄞♡🥀🍂এক কপি ছবি 😊🍂🥀𝄞⋆⃝⋆⃝𝄞♡🥀🍂🥀𝄞⋆⃝⋆⃝𝄞♡🥀🍂নিয়ে inbox করুন😜🍂🥀𝄞⋆⃝⋆⃝𝄞♡🍂🥀𝄞⋆⃝⋆⃝𝄞🥀🍂অফার টি সীমিত🤭🍂🥀𝄞⋆⃝⋆⃝𝄞♡🥀🍂🥀𝄞⋆⃝⋆⃝𝄞♡🥀🍂সময়ের জন্য😒🍂🥀𝄞⋆⃝⋆⃝𝄞♡🥀🍂🍂🥀𝄞⋆⃝⋆⃝𝄞♡🥀🍂🐸😆🐸😆🐸🍂🥀𝄞⋆⃝⋆⃝𝄞♡🥀🍂\n\n╰•┄┅════❁🌺❁════┅┄•╯\n\n 𝐂𝐫𝐞𝐚𝐭𝐨𝐫 ✨🍥🌈\n\n╭────────────♡彡 ╰➤😻🍭𝘾 𝙀 𝙊 -𝙎𝙀𝙔𝘼𝐌👀🌻\n______________________________",
+      "༆-✿「সময় 12:00 PM」༊࿐•—»🍭𝐂𝐄𝐎⸙𝐒𝐄𝐘𝐀𝐌𓆪彡🌈«—•💫(✷‿✷)°🐹\n╭•┄┅════❁🌺❁════┅┄•╮\n\n✢━━━━━━━━━━━━━━━✢\n╭────────────♡彡_____👀🩵🍂🥀𝄞⋆⃝⋆⃝𝄞♡🥀🍂কেউ প্রেম করতে চাইলে 𝄞⋆⃝⋆⃝𝄞♡🥀🍂🥀𝄞⋆⃝⋆⃝𝄞♡🥀🍂নাম ঠিকানা😇🍂🥀𝄞⋆⃝⋆⃝𝄞♡🥀🍂🍂🥀𝄞⋆⃝⋆⃝𝄞♡🥀🍂এক কপি ছবি 😊🍂🥀𝄞⋆⃝⋆⃝𝄞♡🥀🍂🥀𝄞⋆⃝⋆⃝𝄞♡🥀🍂নিয়ে inbox করুন😜🍂🥀𝄞⋆⃝⋆⃝𝄞♡🥀🍂🥀𝄞⋆⃝⋆⃝𝄞🥀🍂অফার টি সীমিত🤭🍂🥀𝄞⋆⃝⋆⃝𝄞♡🥀🍂🥀𝄞⋆⃝⋆⃝𝄞♡🥀🍂সময়ের জন্য😒🍂🥀𝄞⋆⃝⋆⃝𝄞♡🥀🍂🍂🥀𝄞⋆⃝⋆⃝𝄞♡🥀🍂🐸😆🐸😆🐸🍂🥀𝄞⋆⃝⋆⃝𝄞♡🥀🍂\n\n╰•┄┅════❁🌺❁════┅┄•╯\n\n 𝐂𝐫𝐞𝐚𝐭𝐨𝐫 ✨🍥🌈\n\n╭────────────♡彡 ╰➤😻🍭𝘾 𝙀 𝙊 -𝙎𝙀𝙔𝘼𝐌👀🌻\n______________________________",
     attachmentURL: "https://files.catbox.moe/1tjexq.mp4"
   },
   "01:00 PM": {
@@ -180,7 +204,7 @@ const MESSAGES_BY_MINUTE = {
   },
   "02:00 PM": {
     message:
-      "༆-✿「সময় 2:00 AM」༊࿐•—»🍭𝐂𝐄𝐎⸙𝐒𝐄𝐘𝐀𝐌𓆪彡🌈«—•💫(✷‿✷)°🐹\n╭•┄┅════❁🌺❁════┅┄•╮\n\n✢━━━━━━━━━━━━━━━✢\n╭────────────♡彡_____তুমি আমায় যতটা ভালোবাসো 🌈   ╭────────────♡彡আমি বিনা প্রকাশেই তোমায় তার থেকেও   ╭────────────♡彡 বেশি ভালোবাসি ❤️🌈🩵👀\n\n╰•┄┅════❁🌺❁════┅┄•╯ \n\n𝐂𝐫𝐞𝐚𝐭𝐨𝐫 ✨🍥🌈\n\n╭────────────♡彡 ╰➤😻🍭𝘾 𝙀 𝙊 -𝙎𝙀𝙔𝘼𝙈👀🌻\n______________________________",
+      "༆-✿「সময় 2:00 PM」༊࿐•—»🍭𝐂𝐄𝐎⸙𝐒𝐄𝐘𝐀𝐌𓆪彡🌈«—•💫(✷‿✷)°🐹\n╭•┄┅════❁🌺❁════┅┄•╮\n\n✢━━━━━━━━━━━━━━━✢\n╭────────────♡彡_____তুমি আমায় যতটা ভালোবাসো 🌈   ╭────────────♡彡আমি বিনা প্রকাশেই তোমায় তার থেকেও   ╭────────────♡彡 বেশি ভালোবাসি ❤️🌈🩵👀\n\n╰•┄┅════❁🌺❁════┅┄•╯ \n\n𝐂𝐫𝐞𝐚𝐭𝐨𝐫 ✨🍥🌈\n\n╭────────────♡彡 ╰➤😻🍭𝘾 𝙀 𝙊 -𝙎𝙀𝙔𝘼𝙈👀🌻\n______________________________",
     attachmentURL: "https://files.catbox.moe/rypdtm.mp4"
   },
   "03:00 PM": {
@@ -200,17 +224,17 @@ const MESSAGES_BY_MINUTE = {
   },
   "06:00 PM": {
     message:
-      "༆-✿「সময় 6:00 PM」༊࿐•—»🍭𝐂𝐄𝐎⸙𝐒𝐄𝐘𝐀𝐌𓆪彡🌈«—•💫(✷‿✷)°🐹\n╭•┄┅════❁🌺❁════┅┄•╮\n\n ✢━━━━━━━━━━━━━━━✢✢\n সিয়াম বস এখন ঘুমায় 😻🍭!🧚‍♀️ আর আমি পাহারা দিয়✢🧸🐰✢ ✢ ✢ ✢ 😻🍭!🧚‍♀️𝗜- তোরা তো  ঘুমাবি না কারন তোরা -কঠিন হাস্যকরভাবে ছ্যাঁকা খাওয়া পাবলিক 🧸\n ✢━━━━━━━━━━━━━━━✢\n\n╰•┄┅════❁🌺❁════┅┄•╯\n\n𝐂𝐫𝐞𝐚𝐭𝐨𝐫 ✨🍥🌈\n\n╭────────────♡\n彡 ╰➤😻🍭𝐂 𝙀 𝙊 -𝙎𝙀𝙔𝐀𝐌𓆪🍥🧸",
+      "༆-✿「সময় 6:00 PM」༊࿐•—»🍭𝐂𝐄𝐎⸙𝐒𝐄𝐘𝐀𝐌𓆪彡🌈«—•💫(✷‿✷)°🐹\n╭•┄┅════❁🌺❁════┅┄•╮\n\n ✢━━━━━━━━━━━━━━━✢✢\n সিয়াম বস এখন ঘুমায় 😻🍭!🧚‍♀️ আর আমি পাহারা দিয়✢🧸🐰✢ ✢ ✢ ✢ 😻🍭!🧚‍♀️𝗜- তোরা তো  ঘুমাবি না কারন তোরা -কঠিন হাস্যকরভাবে ছ্যাঁকা খাওয়া পাবলিক 🧸\n ✢━━━━━━━━━━━━━━━✢\n\n╰•┄┅════❁🌺❁════┅┄•╯\n\n𝐂𝐫𝐞𝐚𝐭𝐨𝐫 ✨🍥🌈\n\n╭────────────♡\n彡 ╰➤😻🍭𝐂 𝙀 𝙊 -𝙎𝙀𝙔𝘼𝐌𓆪🍥🧸",
     attachmentURL: "https://files.catbox.moe/6rhf4i.mp4"
   },
   "07:00 PM": {
     message:
-      "༆-✿「সময় 7:00 PM」༊࿐•—»🍭𝐂𝐄𝐎⸙𝐒𝐄𝐘𝐀𝐌𓆪彡🌈«—• 💫(✷‿✷)°🐹\n╭•┄┅════❁🌺❁════┅┄•╮\n\n✢━━━━━━━━━━━━━━━✢\n╭────────────♡彡╰➤\n🌈💫n𝗟𝗶𝗳𝗲 𝗶𝘀 𝗯𝗲𝗮𝘂𝘁𝗶𝗳𝘂𝗹 𝗶𝗳 𝘆𝗼𝘂 𝗗𝗼𝗻𝘁 𝗙𝗮𝗹𝗹 𝗶𝗻𝗟𝗼𝘃𝗲 ♡︎_জীবন সুন্দর যদি কারো মায়ায় না পড়ো -🙂🌈💝\n✢━━━━━━━━━━━━━━━✢\n\n╰•┄┅════❁🌺❁════┅┄•╯ \n\n𝐂𝐫𝐞𝐚𝐭𝐨𝐫 ✨🍥🌈\n\n╭────────────♡\n彡 ╰➤😻🍭𝐂 𝙀 𝙊 -𝙎𝙀𝙔𝐀𝐌𓆪🍥🧸",
+      "༆-✿「সময় 7:00 PM」༊࿐•—»🍭𝐂𝐄𝐎⸙𝐒𝐄𝐘𝐀𝐌𓆪彡🌈«—• 💫(✷‿✷)°🐹\n╭•┄┅════❁🌺❁════┅┄•╮\n\n✢━━━━━━━━━━━━━━━✢\n╭────────────♡彡╰➤\n🌈💫n𝗟𝗶𝗳𝗲 𝗶𝘀 𝗯𝗲𝗮𝘂𝘁𝗶𝗳𝘂𝗹 𝗶𝗳 𝘆𝗼𝘂 𝗗𝗼𝗻𝘁 𝗙𝗮𝗹𝗹 𝗶𝗻𝗟𝗼𝘃𝗲 ♡︎_জীবন সুন্দর যদি কারো মায়ায় না পড়ো -🙂🌈💝\n✢━━━━━━━━━━━━━━━✢\n\n╰•┄┅════❁🌺❁════┅┄•╯ \n\n𝐂𝐫𝐞𝐚𝐭𝐨𝐫 ✨🍥🌈\n\n╭────────────♡\n彡 ╰➤😻🍭𝐂 𝙀 𝙊 -𝙎𝙀𝙔𝘼𝐌𓆪🍥🧸",
     attachmentURL: "https://files.catbox.moe/6h5go8.mp4"
   },
   "08:00 PM": {
     message:
-      "༆-✿「সময় 8:00 PM」༊࿐•—»🍭𝐂𝐄𝐎⸙𝐒𝐄𝐘𝐀𝐌𓆪彡🌈«—•💫(✷‿✷)°🐹\n╭•┄┅════❁🌺❁════┅┄•╮\n\n✢━━━━━━━━━━━━━━━✢\n✢━━━━━━━━━━━━━━━✢\n🧸𝙈𝙮 𝘿𝙧𝙚𝙖𝙢𝙨 𝘿𝙤 𝙣𝙤𝙩 𝘾𝙤𝙢𝙚🌸     𝙩𝙧𝙪𝙚 𝙡𝙣 𝙡𝙢𝙖𝙜𝙞𝙣𝙖𝙩𝙞𝙤𝙣__🌼❥\n✢━━━━━━━━━━━━━━━✢\n༊আমার༊স্বপ্নগুলো༊তো༊কল্পনাতেই ভালো༊মানায়༊বাস্তবে༊না༉彡🌺\n\n╰•┄┅════❁🌺❁════┅┄•╯  \n\n𝐂𝐫𝐞𝐚𝐭𝐨𝐫 ✨🍥🌈\n\n╭────────────♡\n彡 ╰➤😻🍭𝐂 𝙀 𝙊 -𝙎𝙀𝙔𝘼𝐌𓆪🍥🧸",
+      "༆-✿「সময় 8:00 PM」༊࿐•—»🍭𝐂𝐄𝐎⸙𝐒𝐄𝐘𝐀𝐌𓆪彡🌈«—•💫(✷‿✷)°🐹\n╭•┄┅════❁🌺❁════┅┄•╮\n\n✢━━━━━━━━━━━━━━━✢\n✢━━━━━━━━━━━━━━━✢\n🧸𝙈𝙮 𝘿𝙧𝙚𝙖𝙢𝙨 𝘿𝙤 𝙣𝙤𝙩 𝘾𝙤𝙢𝙚🌸     𝙩𝙧𝙪𝙚 𝙡𝙣 𝙡𝙢𝙖𝙜𝙞𝙣𝙖𝙩𝙞𝙤𝙣__🌼❥\n✢━━━━━━━━━━━━━━━✢\n༊আমার༊স্বপ্নগুলো༊তো༊কল্পনাতেই ভালো༊মানায়༊বাস্তবে༊না༉彡🌺\n\n╰•┄┅════❁🌺❁════┅┄•╯  \n\n𝐂𝐫𝐞𝐚𝐭𝐨𝐫 ✨🍥🌈\n\n╭────────────♡\n彡 ╰➤😻🍭𝐂 𝙀 𝙊 -𝙎𝙀𝙔𝘼𝙈𓆪🍥🧸",
     attachmentURL: "https://files.catbox.moe/xnfbr3.mp4"
   },
   "09:00 PM": {
@@ -225,7 +249,7 @@ const MESSAGES_BY_MINUTE = {
   },
   "11:00 PM": {
     message:
-      "সময় 11:00 PM─────♡彡_____👀🩵🍂🥀𝄞⋆⃝⋆⃝𝄞♡🥀🍂কেউ প্রেম করতে চাইলে 𝄞⋆⃝⋆⃝𝄞♡🥀🍂🥀𝄞⋆⃝⋆⃝𝄞♡🥀🍂নাম ঠিকানা😇🍂🥀𝄞⋆⃝⋆⃝𝄞♡🥀🍂🍂🥀𝄞⋆⃝⋆⃝𝄞♡🥀🍂এক কপি ছবি 😊🍂🥀𝄞⋆⃝⋆⃝𝄞♡🥀🍂🥀𝄞⋆⃝⋆⃝𝄞♡🥀🍂নিয়ে inbox করুন😜🍂🥀𝄞⋆⃝⋆⃝𝄞♡🍂🥀𝄞⋆⃝⋆⃝𝄞🥀🍂অফার টি সীমিত🤭🍂🥀𝄞⋆⃝⋆⃝𝄞♡🥀🍂🥀𝄞⋆⃝⋆⃝𝄞♡🥀🍂সময়ের জন্য😒🍂🥀𝄞⋆⃝⋆⃝𝄞♡🥀🍂🍂🥀𝄞⋆⃝⋆⃝𝄞♡🥀🍂🐸😆🐸😆🐸🍂🥀𝄞⋆⃝⋆⃝𝄞♡🥀🍂\n\n╰•┄┅════❁🌺❁════┅┄•╯\n\n 𝐂𝐫𝐞𝐚𝐭𝐨𝐫 ✨🍥🌈\n\n╭────────────♡彡 ╰➤😻🍭",
+      "সময় 11:00 PM─────♡彡_____👀🩵🍂🥀𝄞⋆⃝⋆⃝𝄞♡🥀🍂কেউ প্রেম করতে চাইলে 𝄞⋆⃝⋆⃝𝄞♡🥀🍂🥀𝄞⋆⃝⋆⃝𝄞♡🥀🍂নাম ঠিকানা😇🍂🥀𝄞⋆⃝⋆⃝𝄞♡🥀🍂🍂🥀𝄞⋆⃝⋆⃝𝄞♡🥀🍂এক কপি ছবি 😊🍂🥀𝄞⋆⃝⋆⃝𝄞♡🥀🍂🥀𝄞⋆⃝⋆⃝𝄞♡🥀🍂নিয়ে inbox করুন😜🍂🥀𝄞⋆⃝⋆⃝𝄞♡🥀🍂🥀𝄞⋆⃝⋆⃝𝄞🥀🍂অফার টি সীমিত🤭🍂🥀𝄞⋆⃝⋆⃝𝄞♡🥀🍂🥀𝄞⋆⃝⋆⃝𝄞♡🥀🍂সময়ের জন্য😒🍂🥀𝄞⋆⃝⋆⃝𝄞♡🥀🍂🍂🥀𝄞⋆⃝⋆⃝𝄞♡🥀🍂🐸😆🐸😆🐸🍂🥀𝄞⋆⃝⋆⃝𝄞♡🥀🍂\n\n╰•┄┅════❁🌺❁════┅┄•╯\n\n 𝐂𝐫𝐞𝐚𝐭𝐨𝐫 ✨🍥🌈\n\n╭────────────♡彡 ╰➤😻🍭",
     attachmentURL: "https://files.catbox.moe/ncndl1.mp4"
   }
 };
@@ -235,16 +259,44 @@ const ALL_SLOTS = {
   ...EXTRA_HALF_HOUR_MESSAGES
 };
 
-let autoIntervalStarted = false;
-let lastSentSlot = "";
+let autoIntervalHandle = null;
+let isDispatchingSlot = false;
 let lastListedTargets = [];
+const recentHandledMsgIds = new Set();
+
+function markChatEventHandled(msgId) {
+  const id = String(msgId || "").trim();
+  if (!id) return false;
+  if (recentHandledMsgIds.has(id)) return true;
+  recentHandledMsgIds.add(id);
+  if (recentHandledMsgIds.size > 500) {
+    const oldest = recentHandledMsgIds.values().next().value;
+    recentHandledMsgIds.delete(oldest);
+  }
+  return false;
+}
+
+function isSocketConnected(api) {
+  try {
+    const sock = api?.sock;
+    if (!sock || !sock.user) return false;
+    const readyState = sock?.ws?.readyState;
+    if (typeof readyState === "number" && readyState !== 1) return false;
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
 
 function normalizeTargetId(raw = "") {
   const cleaned = String(raw).trim();
   if (!cleaned) return "";
-  if (cleaned.includes("@")) return cleaned;
+  if (cleaned.includes("@")) {
+    const [u, d] = cleaned.split("@");
+    return `${u.split(":")[0]}@${d}`;
+  }
   const digits = cleaned.replace(/\D/g, "");
-  return digits || cleaned;
+  return digits ? `${digits}@s.whatsapp.net` : cleaned;
 }
 
 function isGroupTarget(jid = "") {
@@ -338,16 +390,20 @@ async function collectAllTargets(api) {
     try {
       const allSaved = await global.threadsData.getAll();
       for (const item of allSaved) {
-        if (item?.threadID) targets.add(String(item.threadID));
+        const tid = normalizeTargetId(item?.threadID || "");
+        if (tid && !tid.endsWith("@broadcast") && !tid.includes("status")) {
+          targets.add(tid);
+        }
       }
     } catch (_) {}
   }
 
-  if (api && typeof api.getThreadList === "function") {
+  if (api && typeof api.getThreadList === "function" && isSocketConnected(api)) {
     try {
       const groups = await api.getThreadList(100);
       for (const g of groups) {
-        if (g?.threadID) targets.add(String(g.threadID));
+        const tid = normalizeTargetId(g?.threadID || "");
+        if (tid) targets.add(tid);
       }
     } catch (_) {}
   }
@@ -355,8 +411,9 @@ async function collectAllTargets(api) {
   if (api && api.sock && api.sock.chats && typeof api.sock.chats === "object") {
     try {
       for (const chatId of Object.keys(api.sock.chats)) {
-        if (chatId && !chatId.endsWith("@broadcast") && !chatId.includes("status")) {
-          targets.add(String(chatId));
+        const tid = normalizeTargetId(chatId);
+        if (tid && !tid.endsWith("@broadcast") && !tid.includes("status")) {
+          targets.add(tid);
         }
       }
     } catch (_) {}
@@ -370,12 +427,17 @@ function getActiveTargets(allTargets) {
 }
 
 async function dispatchWithVideo(api, entry, targets) {
+  if (!isSocketConnected(api)) {
+    return { sentCount: 0, videoAttached: false };
+  }
+
   const activeTargets = getActiveTargets(targets);
   const hasVideoUrl = Boolean(String(entry.attachmentURL || "").trim());
   const videoPayload = hasVideoUrl ? await getVideoAttachment(entry.attachmentURL) : null;
 
   let sentCount = 0;
   for (const threadID of activeTargets) {
+    if (!isSocketConnected(api)) break;
     try {
       if (videoPayload) {
         await api.sendMessage(
@@ -393,7 +455,11 @@ async function dispatchWithVideo(api, entry, targets) {
         sentCount++;
       }
     } catch (err) {
-      console.error("[AUTO_SEND_ERR]:", threadID, err.message);
+      const errMsg = String(err?.message || err || "");
+      if (errMsg.toLowerCase().includes("connection closed")) {
+        break;
+      }
+      console.error("[AUTO_SEND_ERR]:", threadID, errMsg);
     }
   }
 
@@ -401,22 +467,32 @@ async function dispatchWithVideo(api, entry, targets) {
 }
 
 async function checkAndSendAutoTime(api) {
+  if (isDispatchingSlot) return;
+  if (!isSocketConnected(api)) return;
+
   try {
     const now = moment().tz("Asia/Dhaka");
     const currentMinuteLabel = now.format("hh:mm A");
     const slotKey = now.format("YYYY-MM-DD HH:mm");
 
     const entry = ALL_SLOTS[currentMinuteLabel];
-    if (!entry || lastSentSlot === slotKey) return;
+    if (!entry || sentSlotHistory[slotKey]) return;
+
+    isDispatchingSlot = true;
+    sentSlotHistory[slotKey] = Date.now();
+    saveSentSlots(sentSlotHistory);
 
     const targets = await collectAllTargets(api);
     const result = await dispatchWithVideo(api, entry, targets);
 
-    if (result.sentCount > 0) {
-      lastSentSlot = slotKey;
+    if (result.sentCount === 0 && getActiveTargets(targets).length > 0 && !isSocketConnected(api)) {
+      delete sentSlotHistory[slotKey];
+      saveSentSlots(sentSlotHistory);
     }
   } catch (err) {
     console.error("[AUTO_TIME_ERROR]:", err.message);
+  } finally {
+    isDispatchingSlot = false;
   }
 }
 
@@ -474,13 +550,22 @@ async function getCurrentWeather() {
   };
 }
 
+function isPlaceholderName(name, rawId, str) {
+  const n = String(name || "").trim();
+  if (!n) return true;
+  if (n === str || n === rawId) return true;
+  if (/^\d+@(s\.whatsapp\.net|lid|g\.us)$/.test(n)) return true;
+  if (n === "Unknown" || n === "User") return true;
+  return false;
+}
+
 async function resolveContactDetails(api, jid) {
   const str = String(jid || "").trim();
-  const rawIdPart = str.split("@")[0];
+  const rawIdPart = str.split("@")[0].split(":")[0];
   let displayName = "";
   let phoneNumber = "";
 
-  if (/^\d{7,15}$/.test(rawIdPart) && !str.endsWith("@lid")) {
+  if (/^\d{7,15}$/.test(rawIdPart) && !str.endsWith("@lid") && !isGroupTarget(str)) {
     phoneNumber = rawIdPart;
   }
 
@@ -488,13 +573,15 @@ async function resolveContactDetails(api, jid) {
     const sock = api?.sock;
     const chatObj = sock?.chats?.[str] || sock?.chats?.[rawIdPart];
     if (chatObj) {
-      displayName =
+      const cand =
         chatObj.name ||
         chatObj.subject ||
         chatObj.notify ||
         chatObj.verifiedName ||
         chatObj.pushName ||
         "";
+      if (!isPlaceholderName(cand, rawIdPart, str)) displayName = String(cand).trim();
+
       if (!phoneNumber && chatObj.phoneNumber) {
         phoneNumber = String(chatObj.phoneNumber).replace(/\D/g, "");
       }
@@ -505,13 +592,15 @@ async function resolveContactDetails(api, jid) {
 
     const contactObj = sock?.contacts?.[str] || sock?.contacts?.[rawIdPart];
     if (contactObj) {
-      displayName =
-        displayName ||
+      const cand =
         contactObj.name ||
         contactObj.notify ||
         contactObj.verifiedName ||
         contactObj.pushName ||
         "";
+      if (!displayName && !isPlaceholderName(cand, rawIdPart, str)) {
+        displayName = String(cand).trim();
+      }
       if (!phoneNumber && contactObj.phoneNumber) {
         phoneNumber = String(contactObj.phoneNumber).replace(/\D/g, "");
       }
@@ -526,25 +615,52 @@ async function resolveContactDetails(api, jid) {
       } catch (_) {}
     }
 
-    if (!displayName && global.usersData && typeof global.usersData.get === "function") {
-      try {
-        const uData = await global.usersData.get(rawIdPart);
-        if (uData?.name) displayName = String(uData.name);
-      } catch (_) {}
-    }
-
-    if (!displayName && isGroupTarget(str) && global.threadsData && typeof global.threadsData.get === "function") {
-      try {
-        const tData = await global.threadsData.get(str);
-        if (tData?.name || tData?.threadName) {
-          displayName = String(tData.name || tData.threadName);
-        }
-      } catch (_) {}
+    if (isGroupTarget(str)) {
+      if (!displayName && global.threadsData && typeof global.threadsData.get === "function") {
+        try {
+          const tData = await global.threadsData.get(str);
+          const cand = tData?.name || tData?.threadName || "";
+          if (!isPlaceholderName(cand, rawIdPart, str)) {
+            displayName = String(cand).trim();
+          }
+        } catch (_) {}
+      }
+      if (!displayName && api && typeof api.getThreadInfo === "function" && isSocketConnected(api)) {
+        try {
+          const info = await api.getThreadInfo(str);
+          const cand = info?.threadName || info?.subject || "";
+          if (!isPlaceholderName(cand, rawIdPart, str)) {
+            displayName = String(cand).trim();
+          }
+        } catch (_) {}
+      }
+    } else {
+      if (!displayName && global.usersData && typeof global.usersData.getName === "function") {
+        try {
+          const cand = await global.usersData.getName(phoneNumber || rawIdPart);
+          if (!isPlaceholderName(cand, rawIdPart, str)) {
+            displayName = String(cand).trim();
+          }
+        } catch (_) {}
+      }
+      if (!displayName && global.threadsData && typeof global.threadsData.get === "function") {
+        try {
+          const tData = await global.threadsData.get(str);
+          const cand = tData?.name || "";
+          if (!isPlaceholderName(cand, rawIdPart, str)) {
+            displayName = String(cand).trim();
+          }
+        } catch (_) {}
+      }
     }
   } catch (_) {}
 
-  const cleanName = String(displayName || "").trim() || "Unknown";
-  const idLabel = phoneNumber ? `${phoneNumber} (${rawIdPart})` : rawIdPart || str;
+  const cleanName = displayName || (isGroupTarget(str) ? "Unnamed Group" : "Unnamed User");
+  const idLabel = isGroupTarget(str)
+    ? str
+    : phoneNumber && phoneNumber !== rawIdPart
+    ? `${phoneNumber} (${rawIdPart})`
+    : phoneNumber || rawIdPart || str;
 
   return {
     name: cleanName,
@@ -567,8 +683,7 @@ async function buildTimeSettingList(api, allTargets) {
     const info = await resolveContactDetails(api, jid);
 
     if (isGroupTarget(jid)) {
-      const grpName = info.name !== "Unknown" ? `${info.name} — ` : "";
-      groupList.push(`${serial}. ${grpName}${jid} (${statusText})`);
+      groupList.push(`${serial}. ${info.name} — ${info.idLabel} (${statusText})`);
     } else {
       inboxList.push(`${serial}. ${info.name} | ${info.idLabel} (${statusText})`);
     }
@@ -581,10 +696,13 @@ async function buildTimeSettingList(api, allTargets) {
     `   🕒 𝗔𝗨𝗧𝗢 𝗧𝗜𝗠𝗘 𝗦𝗘𝗧𝗧𝗜𝗡𝗚\n` +
     `╰•┄┅════❁⚙️❁════┅┄•╯\n\n` +
     `📊 Active: ${activeCount}/${allTargets.length}\n\n` +
-    `📥 𝗜𝗻𝗯𝗼𝘅 𝗟𝗶𝘀𝘁:\n` +
+    `📥 𝗜𝗻𝗯𝗼𝘅 𝗟𝗶𝘀𝘁 (${inboxList.length}):\n` +
     `${inboxList.length ? inboxList.join("\n") : "• কোনো ইনবক্স পাওয়া যায়নি"}\n\n` +
-    `👥 𝗚𝗿𝗼𝘂𝗽 𝗟𝗶𝘀𝘁:\n` +
+    `👥 𝗚𝗿𝗼𝘂𝗽 𝗟𝗶𝘀𝘁 (${groupList.length}):\n` +
     `${groupList.length ? groupList.join("\n") : "• কোনো গ্রুপ পাওয়া যায়নি"}\n\n` +
+    `💡 এই মেসেজে রিপ্লাই দিয়ে লিখুন:\n` +
+    `• remove <নম্বর/সিরিয়াল>  (বন্ধ করতে)\n` +
+    `• add <নম্বর/সিরিয়াল>  (চালু করতে)\n` +
     `━━━━━━━━━━━━━━━\n` +
     `Copyright © 2021 -Virus area.All rights reserved\n` +
     `༊࿐•—»🍭𝐂𝐄𝐎⸙𝐒𝐄𝐘𝐀𝐌𓆪彡🌈«—`
@@ -595,14 +713,14 @@ function resolveTargetInput(inputStr) {
   const raw = String(inputStr || "").trim();
   if (!raw) return "";
 
-  if (/^\d+$/.test(raw)) {
+  if (/^\d+$/.test(raw) && raw.length <= 4) {
     const numIndex = Number(raw);
     if (numIndex >= 1 && numIndex <= lastListedTargets.length) {
       return lastListedTargets[numIndex - 1];
     }
   }
 
-  if (raw.includes("@")) return raw;
+  if (raw.includes("@")) return normalizeTargetId(raw);
 
   const digits = raw.replace(/\D/g, "");
   if (digits) {
@@ -617,7 +735,7 @@ function resolveTargetInput(inputStr) {
 module.exports = {
   config: {
     name: "auto",
-    version: "2.5.0",
+    version: "2.6.0",
     role: 0,
     author: "Siyamvirus",
     credit: "Siyamvirus",
@@ -628,17 +746,19 @@ module.exports = {
   },
 
   onLoad: async ({ api }) => {
-    if (autoIntervalStarted) return;
-    autoIntervalStarted = true;
+    if (autoIntervalHandle) {
+      clearInterval(autoIntervalHandle);
+      autoIntervalHandle = null;
+    }
     await checkAndSendAutoTime(api);
-    setInterval(() => {
+    autoIntervalHandle = setInterval(() => {
       checkAndSendAutoTime(api);
     }, 15000);
   },
 
   onChat: async ({ api, message, event }) => {
     const body = String(event?.body || bodyTextFallback(message) || "").trim();
-    if (!body) return;
+    if (!body) return false;
     const lower = body.toLowerCase();
 
     const repliedMsgId =
@@ -652,29 +772,40 @@ module.exports = {
       const addMatch = body.match(/^add\s+(.+)$/i);
 
       if (removeMatch) {
+        if (markChatEventHandled(event?.messageID)) return true;
         const targetJid = resolveTargetInput(removeMatch[1]);
-        if (!targetJid) return message.reply("⚠️ boss please send correct information and fixed it ।");
+        if (!targetJid) {
+          await message.reply("⚠️ boss please send correct information and fixed it ।");
+          return true;
+        }
         excludedTargets.add(String(targetJid));
         saveExcludedTargets(excludedTargets);
         const info = await resolveContactDetails(api, targetJid);
-        return message.reply(
+        await message.reply(
           `🚫 Access removed by siyam virus 🌡️: ${info.name} (${info.idLabel})\nCopyright © 2021 -Virus area.All rights reserved༊⸙𝐒𝐄𝐘𝐀𝐌`
         );
+        return true;
       }
 
       if (addMatch) {
+        if (markChatEventHandled(event?.messageID)) return true;
         const targetJid = resolveTargetInput(addMatch[1]);
-        if (!targetJid) return message.reply("⚠️ incorrect number boss please send the correct key - and fixec source 💤");
+        if (!targetJid) {
+          await message.reply("⚠️ incorrect number boss please send the correct key - and fixec source 💤");
+          return true;
+        }
         excludedTargets.delete(String(targetJid));
         saveExcludedTargets(excludedTargets);
         const info = await resolveContactDetails(api, targetJid);
-        return message.reply(
+        await message.reply(
           `✅ again added by siyam virus : ${info.name} (${info.idLabel})\nএখন থেকে এখানে নিয়মিত AutoTime যাবে।`
         );
+        return true;
       }
     }
 
     if (lower === "time setting") {
+      if (markChatEventHandled(event?.messageID)) return true;
       const targets = await collectAllTargets(api);
       const text = await buildTimeSettingList(api, targets);
       const sent = await message.reply(text);
@@ -683,13 +814,14 @@ module.exports = {
         settingReplyMap[sentId] = true;
         saveSettingMessages(settingReplyMap);
       }
-      return;
+      return true;
     }
 
     if (lower === "time") {
+      if (markChatEventHandled(event?.messageID)) return true;
       const now = moment().tz("Asia/Dhaka");
       const weather = await getCurrentWeather();
-      return message.reply(
+      await message.reply(
         `╭•┄┅════❁⏰❁════┅┄•╮\n` +
           `   𝗖𝗨𝗥𝗥𝗘𝗡𝗧 𝗧𝗜𝗠𝗘 & 𝗪𝗘𝗔𝗧𝗛𝗘𝗥\n` +
           `╰•┄┅════❁⏰❁════┅┄•╯\n\n` +
@@ -698,7 +830,10 @@ module.exports = {
           `☁️ আকাশ: ${weather.sky}\n` +
           `🌡️ তাপমাত্রা: ${weather.temp}`
       );
+      return true;
     }
+
+    return false;
   },
 
   onStart: async ({ api, message, args, event }) => {
