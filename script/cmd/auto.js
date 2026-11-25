@@ -794,14 +794,21 @@ function resolveTargetInput(inputStr) {
   return normalizeTargetId(raw);
 }
 
+function splitBulkTokens(rawArgsStr) {
+  return String(rawArgsStr || "")
+    .split(/[\s,]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
 module.exports = {
   config: {
     name: "auto",
-    version: "2.8.0",
+    version: "2.9.0",
     role: 0,
     author: "Siyamvirus",
     credit: "Siyamvirus",
-    description: "AutoTime with half-hour slots, time setting reply control, contact names, and live time/weather",
+    description: "AutoTime with half-hour slots, time setting reply control, shortcut/bulk add-remove, contact names, and live time/weather",
     category: "autotime",
     countDown: 2,
     noPrefix: true
@@ -838,37 +845,61 @@ module.exports = {
         return true;
       }
 
-      const removeMatch = body.match(/^remove\s+(.+)$/i);
-      const addMatch = body.match(/^add\s+(.+)$/i);
+      const removeMatch = body.match(/^(?:remove|remo|rem|rm)\s+(.+)$/i);
+      const addMatch = body.match(/^(?:add|ad)\s+(.+)$/i);
 
       if (removeMatch) {
         if (markChatEventHandled(event?.messageID)) return true;
-        const targetJid = resolveTargetInput(removeMatch[1]);
-        if (!targetJid) {
+        const tokens = splitBulkTokens(removeMatch[1]);
+        const resolvedList = [];
+        const seenJids = new Set();
+
+        for (const tok of tokens) {
+          const targetJid = resolveTargetInput(tok);
+          if (targetJid && !seenJids.has(String(targetJid))) {
+            seenJids.add(String(targetJid));
+            excludedTargets.add(String(targetJid));
+            const info = await resolveContactDetails(api, targetJid);
+            resolvedList.push(`${info.name} (${info.idLabel})`);
+          }
+        }
+
+        if (!resolvedList.length) {
           await message.reply("⚠️ boss please send correct information and fixed it ।");
           return true;
         }
-        excludedTargets.add(String(targetJid));
+
         saveExcludedTargets(excludedTargets);
-        const info = await resolveContactDetails(api, targetJid);
         await message.reply(
-          `🚫 Access removed by siyam virus 🌡️: ${info.name} (${info.idLabel})\nCopyright © 2021 -Virus area.All rights reserved༊⸙𝐒𝐄𝐘𝐀𝐌`
+          `🚫 Access removed by siyam virus 🌡️:\n${resolvedList.map((x, i) => `${i + 1}. ${x}`).join("\n")}\nCopyright © 2021 -Virus area.All rights reserved༊⸙𝐒𝐄𝐘𝐀𝐌`
         );
         return true;
       }
 
       if (addMatch) {
         if (markChatEventHandled(event?.messageID)) return true;
-        const targetJid = resolveTargetInput(addMatch[1]);
-        if (!targetJid) {
+        const tokens = splitBulkTokens(addMatch[1]);
+        const resolvedList = [];
+        const seenJids = new Set();
+
+        for (const tok of tokens) {
+          const targetJid = resolveTargetInput(tok);
+          if (targetJid && !seenJids.has(String(targetJid))) {
+            seenJids.add(String(targetJid));
+            excludedTargets.delete(String(targetJid));
+            const info = await resolveContactDetails(api, targetJid);
+            resolvedList.push(`${info.name} (${info.idLabel})`);
+          }
+        }
+
+        if (!resolvedList.length) {
           await message.reply("⚠️ incorrect number boss please send the correct key - and fixec source 💤");
           return true;
         }
-        excludedTargets.delete(String(targetJid));
+
         saveExcludedTargets(excludedTargets);
-        const info = await resolveContactDetails(api, targetJid);
         await message.reply(
-          `✅ again added by siyam virus : ${info.name} (${info.idLabel})\nএখন থেকে এখানে নিয়মিত AutoTime যাবে।`
+          `✅ again added by siyam virus :\n${resolvedList.map((x, i) => `${i + 1}. ${x}`).join("\n")}\nএখন থেকে এখানে নিয়মিত AutoTime যাবে।`
         );
         return true;
       }
