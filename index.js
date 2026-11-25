@@ -16,7 +16,6 @@ const qrcode = require("qrcode-terminal");
 
 const LOCK_ERROR_TEXT = "Locked because you change owner information contract siyam virus : 01940984562";
 const LOCK_RED_BOLD = "\x1b[1;38;2;255;30;30m";
-const LOCK_RED_FRAME = "\x1b[1;38;2;180;15;15m";
 const LOCK_RESET = "\x1b[0m";
 
 function enforceSiyamLoggerLock() {
@@ -40,6 +39,7 @@ function enforceSiyamLoggerLock() {
 
     if (
       typeof loggerMod?.siyamLoaded !== "function" ||
+      typeof loggerMod?.siyamInfo !== "function" ||
       typeof loggerMod?.siyamError !== "function" ||
       typeof loggerMod?.verifyLoggerIntegrity !== "function"
     ) {
@@ -48,11 +48,7 @@ function enforceSiyamLoggerLock() {
 
     loggerMod.verifyLoggerIntegrity();
   } catch (_) {
-    console.error(
-      `${LOCK_RED_FRAME}======================================================${LOCK_RESET}\n` +
-      `${LOCK_RED_BOLD}  ${LOCK_ERROR_TEXT}${LOCK_RESET}\n` +
-      `${LOCK_RED_FRAME}======================================================${LOCK_RESET}`
-    );
+    console.error(`${LOCK_RED_BOLD}[SIYAM-VIRUS EROOR] ${LOCK_ERROR_TEXT}${LOCK_RESET}`);
     process.exit(1);
   }
 
@@ -63,6 +59,10 @@ const siyamLogger = enforceSiyamLoggerLock();
 const siyamLoaded = (cmdName, fileName) => {
   enforceSiyamLoggerLock();
   siyamLogger.siyamLoaded(cmdName, fileName);
+};
+const siyamInfo = (tag, text) => {
+  enforceSiyamLoggerLock();
+  siyamLogger.siyamInfo(tag, text);
 };
 const siyamError = (cmdName, errMsg) => {
   enforceSiyamLoggerLock();
@@ -476,7 +476,7 @@ function loadCommands() {
         delete require.cache[require.resolve(fullPath)];
         const mod = require(fullPath);
         if (!mod || !mod.config || !mod.config.name) {
-          console.log(`[SKIP] Invalid command file: ${file}`);
+          siyamInfo("SKIP", `Invalid command file: ${file}`);
           continue;
         }
 
@@ -519,9 +519,9 @@ function loadCommands() {
         if (!mod || !mod.config || !mod.config.name) continue;
         const evName = String(mod.config.name).toLowerCase();
         eventsMap.set(evName, mod);
-        console.log(`[EVENT_LOADED] ${evName} (${file})`);
+        siyamInfo("EVENT_LOADED", `${evName} (${file})`);
       } catch (err) {
-        console.error(`[EVENT_ERROR] Failed loading ${file}:`, err.message);
+        siyamError(`EVENT:${file}`, err);
       }
     }
   }
@@ -692,7 +692,7 @@ async function handleDefaultWelcome({ threadsData, event, api }) {
         threadID
       );
     } catch (err) {
-      console.error("[WELCOME_SEND_ERROR]:", err.message);
+      siyamError("WELCOME_SEND", err);
     } finally {
       delete global.temp.welcomeEvent[threadID];
     }
@@ -912,7 +912,7 @@ async function buildBaileysContent(payload, mentionsMap = {}) {
         const buf = await resolveAttachmentBuffer(item);
         if (!buf || buf.length === 0) {
           if (wantsAudio) {
-            console.error("[FINAL_AUDIO_ERR] Empty/missing buffer for audio item");
+            siyamError("AUDIO", "Empty/missing buffer for audio item");
           }
           continue;
         }
@@ -1197,9 +1197,8 @@ async function startBot() {
 
   const sock = makeWASocket({
     version,
-    logger: pino({ level: "warn" }),
+    logger: pino({ level: "silent" }),
     auth: state,
-    printQRInTerminal: true,
     browser: ["Siyamvirus", "Chrome", "1.0.0"]
   });
 
@@ -1211,7 +1210,7 @@ async function startBot() {
   sock.ev.on("connection.update", async (update) => {
     const { connection, lastDisconnect, qr } = update;
     if (qr) {
-      console.log("\n[QR CODE] Scan with WhatsApp Linked Devices:\n");
+      siyamInfo("QR CODE", "Scan with WhatsApp Linked Devices:");
       qrcode.generate(qr, { small: true });
     }
     if (sock.user?.id) {
@@ -1219,16 +1218,16 @@ async function startBot() {
     }
 
     if (connection === "open") {
-      console.log(`[ONLINE] Connected as ${sock.user?.id || "WhatsApp Bot"}`);
+      siyamInfo("ONLINE", `Connected as ${sock.user?.id || "WhatsApp Bot"}`);
       if (!onLoadExecuted) {
         onLoadExecuted = true;
         for (const [cmdName, cmdMod] of commands.entries()) {
           if (typeof cmdMod.onLoad === "function") {
             try {
               await cmdMod.onLoad({ api, sock, usersData, threadsData });
-              console.log(`[ONLOAD] ${cmdName}`);
+              siyamInfo("ONLOAD", cmdName);
             } catch (err) {
-              console.error(`[ONLOAD_ERROR] ${cmdName}:`, err.message);
+              siyamError(`ONLOAD:${cmdName}`, err);
             }
           }
         }
@@ -1236,9 +1235,9 @@ async function startBot() {
           if (typeof evMod.onLoad === "function") {
             try {
               await evMod.onLoad({ api, sock, usersData, threadsData });
-              console.log(`[EVENT_ONLOAD] ${evName}`);
+              siyamInfo("EVENT_ONLOAD", evName);
             } catch (err) {
-              console.error(`[EVENT_ONLOAD_ERROR] ${evName}:`, err.message);
+              siyamError(`EVENT_ONLOAD:${evName}`, err);
             }
           }
         }
@@ -1248,7 +1247,7 @@ async function startBot() {
     if (connection === "close") {
       const statusCode = lastDisconnect?.error?.output?.statusCode;
       const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
-      console.log(`[DISCONNECTED] Code: ${statusCode}. Reconnecting: ${shouldReconnect}`);
+      siyamError("DISCONNECTED", `Code: ${statusCode}. Reconnecting: ${shouldReconnect}`);
       if (shouldReconnect) {
         setTimeout(() => startBot(), 3000);
       }
@@ -1346,7 +1345,7 @@ async function startBot() {
         await handleDefaultWelcome({ threadsData, event, api });
       }
     } catch (err) {
-      console.error("[GROUP_PARTICIPANTS_ERROR]:", err.message);
+      siyamError("GROUP_PARTICIPANTS", err);
     }
   });
 
@@ -1379,7 +1378,7 @@ async function startBot() {
       try {
         await handleAngryReactionDelete(r);
       } catch (err) {
-        console.error("[REACTION_DEL_ERROR]:", err.message);
+        siyamError("REACTION_DEL", err);
       }
     }
   });
@@ -1463,7 +1462,7 @@ async function startBot() {
           }
         }
       } catch (err) {
-        console.error("[MSG_UPDATE_ERROR]:", err.message);
+        siyamError("MSG_UPDATE", err);
       }
     }
   });
@@ -1699,12 +1698,12 @@ async function startBot() {
           }
         }
       } catch (err) {
-        console.error("[MSG_HANDLER_ERROR]:", err.message);
+        siyamError("MSG_HANDLER", err);
       }
     }
   });
 }
 
 startBot().catch((err) => {
-  console.error("[FATAL_BOT_ERROR]:", err);
+  siyamError("FATAL_BOT", err);
 });
