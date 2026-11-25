@@ -728,7 +728,6 @@ async function buildRemovedListText(api, allTargets) {
     `╰•┄┅════❁🚫❁════┅┄•╯\n\n` +
     `🚫 Total Removed: ${removedList.length}\n\n` +
     `${removedList.length ? removedList.join("\n") : "• কোনো টার্গেট রিমুভ করা নেই"}\n\n` +
-    `💡 আবার চালু করতে রিপ্লাইয়ে লিখুন: add <নম্বর/সিরিয়াল>\n` +
     `━━━━━━━━━━━━━━━\n` +
     `Copyright © 2021 -Virus area.All rights reserved\n` +
     `༊࿐•—»🍭𝐂𝐄𝐎⸙𝐒𝐄𝐘𝐀𝐌𓆪彡🌈«—`
@@ -766,10 +765,6 @@ async function buildTimeSettingList(api, allTargets) {
     `${inboxList.length ? inboxList.join("\n") : "• কোনো ইনবক্স পাওয়া যায়নি"}\n\n` +
     `👥 𝗚𝗿𝗼𝘂𝗽 𝗟𝗶𝘀𝘁 (${groupList.length}):\n` +
     `${groupList.length ? groupList.join("\n") : "• কোনো গ্রুপ পাওয়া যায়নি"}\n\n` +
-    `💡 এই মেসেজে রিপ্লাই দিয়ে লিখুন:\n` +
-    `• remove <নম্বর/সিরিয়াল>  (বন্ধ করতে)\n` +
-    `• add <নম্বর/সিরিয়াল>  (চালু করতে)\n` +
-    `• ls  (রিমুভ করা লিস্ট দেখতে)\n` +
     `━━━━━━━━━━━━━━━\n` +
     `Copyright © 2021 -Virus area.All rights reserved\n` +
     `༊࿐•—»🍭𝐂𝐄𝐎⸙𝐒𝐄𝐘𝐀𝐌𓆪彡🌈«—`
@@ -802,7 +797,7 @@ function resolveTargetInput(inputStr) {
 module.exports = {
   config: {
     name: "auto",
-    version: "2.7.0",
+    version: "2.8.0",
     role: 0,
     author: "Siyamvirus",
     credit: "Siyamvirus",
