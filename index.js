@@ -1593,6 +1593,12 @@ async function startBot() {
 
         baseCtx.message = createMsgHelper("");
 
+        if (typeof global.__SIYAM_INBOX_SPAM_CHECK__ === "function") {
+          if (await global.__SIYAM_INBOX_SPAM_CHECK__(baseCtx)) {
+            continue;
+          }
+        }
+
         if (messageReply?.messageID && onReplyMap.has(messageReply.messageID)) {
           const replyData = onReplyMap.get(messageReply.messageID);
           const replyCmdName = String(replyData.commandName || "").toLowerCase();
