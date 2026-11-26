@@ -1646,10 +1646,7 @@ async function startBot() {
                 }
               }
             };
-            if (await shouldBlockByLimit({ ...chatCtx, cmd: cmdMod }, cmdName)) {
-              handledByChat = true;
-              break;
-            }
+            
             baseCtx.commandName = cmdName;
             const res = await cmdMod.onChat(chatCtx);
             if (res === true || sentByThisChatCmd) {
