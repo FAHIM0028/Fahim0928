@@ -3,7 +3,7 @@
 const fs = require("fs");
 const path = require("path");
 
-const CACHE_DIR = path.join(__dirname, "cache");
+const CACHE_DIR = path.join(process.cwd(), "cache");
 const BLOCK_DB_FILE = path.join(CACHE_DIR, "siyam_inbox_blocked.json");
 const BT = String.fromCharCode(96);
 
@@ -11,18 +11,16 @@ const OWNER_NUMBER = "8801940984562";
 const OWNER_JID = `${OWNER_NUMBER}@s.whatsapp.net`;
 const BLOCK_MSG = "Access Diseble connect siyam virus : 01940984562 🚩";
 
-// স্প্যাম ও হাই-স্পিড অ্যাক্টিভিটি নিয়ম
-const WINDOW_MS = 8000;            // ৮ সেকেন্ডের টাইম উইন্ডো
-const SAME_TEXT_THRESHOLD = 4;     // ৮ সেকেন্ডে একই লেখা ৪ বার দিলে স্প্যাম
-const ANY_MSG_BURST_THRESHOLD = 7; // ৮ সেকেন্ডে ভিন্ন ভিন্ন মেসেজ/কমান্ড ৭ বার দ্রুত দিলে ফ্লাড/স্প্যাম
-const ALERT_COOLDOWN_MS = 2000;    // যতবার স্প্যাম করবে ততবার অ্যালার্ট দিতে ছোট কুলডাউন (২ সেকেন্ড)
-
-// ব্লক হওয়ার পর কতগুলো মেসেজ পর ওয়ার্নিং যাবে
+const WINDOW_MS = 8000;
+const SAME_TEXT_THRESHOLD = 4;
+const ANY_MSG_BURST_THRESHOLD = 7;
+const ALERT_COOLDOWN_MS = 2000;
 const BLOCKED_WARN_EVERY_N_MSGS = 3;
 
 if (!global.__SIYAM_INBOX_SPAM_TRACKER__) global.__SIYAM_INBOX_SPAM_TRACKER__ = new Map();
 if (!global.__SIYAM_INBOX_ALERT_CD__) global.__SIYAM_INBOX_ALERT_CD__ = new Map();
 if (!global.__SIYAM_BLOCKED_MSG_COUNTER__) global.__SIYAM_BLOCKED_MSG_COUNTER__ = new Map();
+if (!global.__SIYAM_LAST_SPAM_ALERT__) global.__SIYAM_LAST_SPAM_ALERT__ = null;
 
 function safeStr(v) {
   if (v == null) return "";
@@ -200,27 +198,37 @@ function isUserBlocked(num) {
 }
 
 function blockUser(num, name = "User", sampleText = "") {
-  if (!num) return false;
+  const cleanNum = onlyDigits(num);
+  if (!cleanNum) return false;
   const db = loadBlockedDB();
-  db.blocked[num] = {
-    name: safeStr(name).trim() || `User (${num})`,
-    number: num,
+  db.blocked[cleanNum] = {
+    name: safeStr(name).trim() || `User (${cleanNum})`,
+    number: cleanNum,
     blockedAt: new Date().toISOString(),
     reason: safeStr(sampleText).slice(0, 100)
   };
   saveBlockedDB(db);
-  global.__SIYAM_BLOCKED_MSG_COUNTER__.set(num, 0);
+  global.__SIYAM_BLOCKED_MSG_COUNTER__.set(cleanNum, 0);
   return true;
 }
 
 function unblockUser(num) {
-  if (!num) return false;
+  const cleanNum = onlyDigits(num);
+  if (!cleanNum) return false;
   const db = loadBlockedDB();
-  if (!db.blocked?.[num]) return false;
-  delete db.blocked[num];
+  if (!db.blocked?.[cleanNum]) return false;
+  delete db.blocked[cleanNum];
   saveBlockedDB(db);
-  global.__SIYAM_BLOCKED_MSG_COUNTER__.delete(num);
+  global.__SIYAM_BLOCKED_MSG_COUNTER__.delete(cleanNum);
   return true;
+}
+
+function detectReplyAction(rawText = "") {
+  const s = safeStr(rawText).trim().toLowerCase().replace(/^[/.!]+/, "");
+  if (!s) return "";
+  if (s.includes("unblock") || s.includes("আনব্লক")) return "unblock";
+  if (s.includes("block") || s.includes("ব্লক")) return "block";
+  return "";
 }
 
 async function sendTextToChat(api, message, jidOrThreadId, text, quoteEvent = null) {
@@ -236,6 +244,28 @@ async function sendTextToChat(api, message, jidOrThreadId, text, quoteEvent = nu
   return null;
 }
 
+async function registerReplyPayload(api, sent, payload) {
+  const ids = [
+    sent?.messageID,
+    sent?.key?.id,
+    sent?.id,
+    sent?.stanzaId
+  ]
+    .map((x) => safeStr(x).trim())
+    .filter(Boolean);
+
+  global.__SIYAM_LAST_SPAM_ALERT__ = { ...payload, registeredAt: Date.now() };
+
+  if (global.GoatBot?.onReply) {
+    for (const id of ids) {
+      global.GoatBot.onReply.set(id, {
+        ...payload,
+        messageID: id
+      });
+    }
+  }
+}
+
 async function notifyOwnerSpam(api, spamInfo) {
   const alertText =
     `🚨 *INBOX SPAM ALERT* 🚨\n\n` +
@@ -249,18 +279,54 @@ async function notifyOwnerSpam(api, spamInfo) {
 
   try {
     const sent = await sendTextToChat(api, null, OWNER_JID, alertText, null);
-    const msgId = sent?.key?.id || sent?.messageID || sent?.id;
-    if (msgId && global.GoatBot?.onReply) {
-      global.GoatBot.onReply.set(msgId, {
-        commandName: "antispam",
-        messageID: msgId,
-        author: OWNER_NUMBER,
-        targetNumber: spamInfo.number,
-        targetName: spamInfo.name,
-        sampleText: spamInfo.sampleText
-      });
-    }
+    await registerReplyPayload(api, sent, {
+      commandName: "antispam",
+      author: OWNER_NUMBER,
+      targetNumber: spamInfo.number,
+      targetName: spamInfo.name,
+      sampleText: spamInfo.sampleText
+    });
   } catch {}
+}
+
+async function processBlockUnblockAction({ action, targetNum, targetName, sampleText, message, api }) {
+  const cleanNum = onlyDigits(targetNum);
+  const cleanName = safeStr(targetName).trim() || `User (${cleanNum})`;
+
+  if (!cleanNum) {
+    return message.reply("❌ ইউজারের নম্বর পাওয়া যায়নি।");
+  }
+
+  if (action === "block") {
+    blockUser(cleanNum, cleanName, sampleText || "");
+    const sent = await message.reply(
+      `✅ *User Blocked!*\n` +
+      `👤 *Name:* ${cleanName}\n` +
+      `📱 *Number:* ${BT}${cleanNum}${BT}\n` +
+      `🚫 এখন ইউজার ৩টি মেসেজ দিলে পাবে:\n${BLOCK_MSG}\n\n` +
+      `🔓 আনব্লক করতে এই মেসেজের *Reply* দিয়ে লিখুন: ${BT}আনব্লক${BT} বা ${BT}unblock${BT}`
+    );
+    await registerReplyPayload(api, sent, {
+      commandName: "antispam",
+      author: OWNER_NUMBER,
+      targetNumber: cleanNum,
+      targetName: cleanName,
+      sampleText: sampleText || ""
+    });
+    return sent;
+  }
+
+  if (action === "unblock") {
+    if (unblockUser(cleanNum)) {
+      return message.reply(
+        `✅ *User Unblocked!*\n` +
+        `👤 *Name:* ${cleanName}\n` +
+        `📱 *Number:* ${BT}${cleanNum}${BT}\n` +
+        `🔓 এখন ইউজার আবার স্বাভাবিকভাবে মেসেজ ও কমান্ড পাঠাতে পারবে।`
+      );
+    }
+    return message.reply(`ℹ️ ${BT}${cleanNum}${BT} ইতিমধ্যে আনব্লক করা আছে।`);
+  }
 }
 
 async function handleInboxSpamCheck(ctx) {
@@ -277,7 +343,6 @@ async function handleInboxSpamCheck(ctx) {
 
     if (isOwnerSender(userNum)) return false;
 
-    // ব্লক করা ইউজার ৩টি মেসেজ দিলে তবেই একবার ওয়ার্নিং যাবে
     if (isUserBlocked(userNum)) {
       const nextCount = (global.__SIYAM_BLOCKED_MSG_COUNTER__.get(userNum) || 0) + 1;
       if (nextCount >= BLOCKED_WARN_EVERY_N_MSGS) {
@@ -307,11 +372,11 @@ async function handleInboxSpamCheck(ctx) {
       sameMap: new Map()
     };
 
-    prev.allTimestamps = (prev.allTimestamps || []).filter(ts => now - ts <= WINDOW_MS);
+    prev.allTimestamps = (prev.allTimestamps || []).filter((ts) => now - ts <= WINDOW_MS);
     prev.allTimestamps.push(now);
 
     const sameMap = prev.sameMap instanceof Map ? prev.sameMap : new Map();
-    const sameList = (sameMap.get(normBody) || []).filter(ts => now - ts <= WINDOW_MS);
+    const sameList = (sameMap.get(normBody) || []).filter((ts) => now - ts <= WINDOW_MS);
     sameList.push(now);
     sameMap.set(normBody, sameList);
     prev.sameMap = sameMap;
@@ -359,7 +424,7 @@ module.exports = {
   config: {
     name: "antispam",
     aliases: ["inboxblock", "spamguard"],
-    version: "1.4",
+    version: "1.7",
     author: "Siyam",
     countDown: 2,
     role: 2,
@@ -367,17 +432,34 @@ module.exports = {
     noPrefix: true
   },
 
-  async onStart({ message, args }) {
+  async onStart({ message, api, args }) {
     const sub = safeStr(args?.[0]).trim().toLowerCase();
     const db = loadBlockedDB();
     const entries = Object.entries(db.blocked || {});
 
+    if (sub === "block" && args?.[1]) {
+      const targetNum = onlyDigits(args[1]);
+      const targetName = args.slice(2).join(" ").trim() || `User (${targetNum})`;
+      return processBlockUnblockAction({
+        action: "block",
+        targetNum,
+        targetName,
+        sampleText: "Manual block",
+        message,
+        api
+      });
+    }
+
     if (sub === "unblock" && args?.[1]) {
       const targetNum = onlyDigits(args[1]);
-      if (unblockUser(targetNum)) {
-        return message.reply(`✅ *Unblocked!*\n📱 Number: ${BT}${targetNum}${BT} এর ব্লক তুলে নেওয়া হয়েছে।`);
-      }
-      return message.reply(`❌ ${BT}${targetNum}${BT} নামের কোনো ব্লক ইউজার পাওয়া যায়নি।`);
+      return processBlockUnblockAction({
+        action: "unblock",
+        targetNum,
+        targetName: db.blocked?.[targetNum]?.name || `User (${targetNum})`,
+        sampleText: "",
+        message,
+        api
+      });
     }
 
     if (!entries.length) {
@@ -396,7 +478,7 @@ module.exports = {
     return await handleInboxSpamCheck(ctx);
   },
 
-  async onReply({ message, event, Reply }) {
+  async onReply({ message, api, event, Reply }) {
     const senderNum = onlyDigits(
       event?.senderID ||
       event?.key?.participant ||
@@ -408,35 +490,44 @@ module.exports = {
 
     if (!isOwnerSender(senderNum) && !event?.key?.fromMe) return;
 
-    const txt = safeStr(event?.body).trim().toLowerCase();
-    const targetNum = onlyDigits(Reply?.targetNumber || "");
-    const targetName = safeStr(Reply?.targetName || `User (${targetNum})`).trim() || `User (${targetNum})`;
+    const action = detectReplyAction(event?.body);
+    if (!action) return;
 
-    if (txt === "ব্লক" || txt === "block") {
-      if (!targetNum) return message.reply("❌ ইউজারের নম্বর পাওয়া যায়নি।");
+    const quotedBody = safeStr(
+      event?.messageReply?.body ||
+      event?.message?.extendedTextMessage?.contextInfo?.quotedMessage?.conversation ||
+      event?.message?.extendedTextMessage?.contextInfo?.quotedMessage?.extendedTextMessage?.text ||
+      ""
+    );
+    const quotedNumMatch = quotedBody.match(/(\d{8,16})/);
+    const fallbackAlert = global.__SIYAM_LAST_SPAM_ALERT__;
 
-      blockUser(targetNum, targetName, Reply?.sampleText || "");
-      return message.reply(
-        `✅ *User Blocked!*\n` +
-        `👤 *Name:* ${targetName}\n` +
-        `📱 *Number:* ${BT}${targetNum}${BT}\n` +
-        `🚫 এখন ইউজার ৩টি মেসেজ দিলে পাবে:\n${BLOCK_MSG}\n\n` +
-        `🔓 আনব্লক করতে এই মেসেজের *Reply* দিয়ে লিখুন: ${BT}আনব্লক${BT} বা ${BT}unblock${BT}`
-      );
-    }
+    const targetNum = onlyDigits(
+      Reply?.targetNumber ||
+      (quotedNumMatch ? quotedNumMatch[1] : "") ||
+      fallbackAlert?.targetNumber ||
+      ""
+    );
 
-    if (txt === "আনব্লক" || txt === "unblock") {
-      if (!targetNum) return message.reply("❌ ইউজারের নম্বর পাওয়া যায়নি।");
+    const targetName = safeStr(
+      Reply?.targetName ||
+      fallbackAlert?.targetName ||
+      `User (${targetNum})`
+    ).trim();
 
-      if (unblockUser(targetNum)) {
-        return message.reply(
-          `✅ *User Unblocked!*\n` +
-          `👤 *Name:* ${targetName}\n` +
-          `📱 *Number:* ${BT}${targetNum}${BT}\n` +
-          `🔓 এখন ইউজার আবার স্বাভাবিকভাবে মেসেজ ও কমান্ড পাঠাতে পারবে।`
-        );
-      }
-      return message.reply(`ℹ️ ${BT}${targetNum}${BT} ইতিমধ্যে আনব্লক করা আছে।`);
-    }
+    const sampleText = safeStr(
+      Reply?.sampleText ||
+      fallbackAlert?.sampleText ||
+      ""
+    );
+
+    return processBlockUnblockAction({
+      action,
+      targetNum,
+      targetName,
+      sampleText,
+      message,
+      api
+    });
   }
 };
