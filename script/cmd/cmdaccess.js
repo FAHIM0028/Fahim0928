@@ -44,15 +44,6 @@ function cleanId(raw = "") {
   return toSafeText(p2[0]).replace(/[^0-9]/g, "");
 }
 
-function isInboxChat(ctx) {
-  const ev = ctx?.event || {};
-  const remote = toSafeText(ev.threadID || ev.key?.remoteJid || ev.chatID || "").trim();
-  if (!remote) return false;
-  if (remote.endsWith("@g.us")) return false;
-  if (ev.isGroup === true) return false;
-  return true;
-}
-
 function getAllSenderIds(ctx) {
   const ev = ctx?.event || {};
   const msg = ctx?.message || {};
@@ -79,48 +70,35 @@ function findUserRule(ctx, usersMap) {
   for (const id of ids) {
     if (usersMap[id]) return { key: id, rule: usersMap[id] };
   }
-  const pushName = toSafeText(ctx?.event?.pushName || ctx?.message?.pushName || "").trim().toLowerCase();
-  if (pushName && pushName !== "user" && pushName !== "unknown") {
-    for (const [k, v] of Object.entries(usersMap)) {
-      if (v && toSafeText(v.name).trim().toLowerCase() === pushName) {
-        return { key: k, rule: v };
-      }
-    }
-  }
   return null;
 }
 
-function extractAttemptedCmdName(ctx, cmdName) {
-  const direct = toSafeText(cmdName || ctx?.commandName || ctx?.cmd?.config?.name).trim().toLowerCase();
-  if (direct) return direct;
-  const body = toSafeText(ctx?.event?.body || ctx?.event?.text || "").trim();
-  if (!body) return "";
-  const prefix = toSafeText(ctx?.prefix || global.GoatBot?.config?.prefix || "");
-  let raw = body;
-  if (prefix && raw.startsWith(prefix)) {
-    raw = raw.slice(prefix.length).trim();
-  }
-  const firstWord = raw.split(/\s+/)[0]?.toLowerCase() || "";
-  if (!firstWord) return "";
+function resolveCmdName(rawName) {
+  const clean = toSafeText(rawName).trim().toLowerCase();
+  if (!clean) return "";
   const cmds = global.GoatBot?.commands;
   if (cmds?.values) {
     for (const c of cmds.values()) {
       const n = toSafeText(c?.config?.name).toLowerCase();
       const aliases = Array.isArray(c?.config?.aliases) ? c.config.aliases.map(a => toSafeText(a).toLowerCase()) : [];
-      if (n === firstWord || aliases.includes(firstWord)) {
+      if (n === clean || aliases.includes(clean)) {
         return n;
       }
     }
   }
-  return firstWord;
+  return clean;
 }
 
-// প্রথমবার ওয়ার্নিং দেবে; এরপর একই ব্লকড কমান্ড ২ বার টাইপ করলে (অর্থাৎ gap 1 রেখে next cycle-এ) আবার ওয়ার্নিং দেবে
+function getLimitedCmdsList(rule) {
+  if (!rule) return [];
+  if (Array.isArray(rule.limited)) return rule.limited.map(x => String(x).trim().toLowerCase()).filter(Boolean);
+  return [];
+}
+
 function shouldSendWarnOnSecondSameTry(trackerKey) {
   const state = global.__SIYAM_BLOCK_REPEAT_TRACKER__.get(trackerKey) || { stage: "FIRST_DONE", sameTries: 0 };
 
   if (state.stage === "FIRST_DONE") {
-    // একদম প্রথমবার কমান্ড দিলে ওয়ার্নিং যাবে, এরপর অপেক্ষা করবে ২ বার একই কমান্ড দেওয়ার জন্য
     state.stage = "WAIT_TWO";
     state.sameTries = 0;
     global.__SIYAM_BLOCK_REPEAT_TRACKER__.set(trackerKey, state);
@@ -155,26 +133,24 @@ async function sendWarningReply(ctx) {
   }
 }
 
+// শুধু নির্দিষ্ট কমান্ড নাম সরাসরি limited লিস্টে থাকলেই ব্লক করবে
 global.__SIYAM_CHECK_LIMIT__ = async function (ctx, cmdName) {
   try {
+    const rawCmd = toSafeText(cmdName || ctx?.cmd?.config?.name || ctx?.commandName).trim().toLowerCase();
+    const targetCmd = resolveCmdName(rawCmd);
+    if (!targetCmd || targetCmd === "cmdaccess" || targetCmd === "limit") return false;
+
+    // onChat থেকে আসা সাধারণ মেসেজ বা চ্যাট কলকে ব্লক করা থেকে বিরত রাখা
+    if (ctx?.isChat === true || ctx?.handlerType === "onChat") return false;
+
     const usersMap = loadDB().users || {};
     const matched = findUserRule(ctx, usersMap);
     if (!matched) return false;
 
-    const allowed = Array.isArray(matched.rule.allowed)
-      ? matched.rule.allowed.map(x => String(x).toLowerCase())
-      : [];
+    const limited = getLimitedCmdsList(matched.rule);
+    if (!limited.includes(targetCmd)) return false;
 
-    const name = extractAttemptedCmdName(ctx, cmdName);
-    if (name === "cmdaccess" || name === "limit") return false;
-
-    const isBlockedCmd = isInboxChat(ctx)
-      ? !(name && allowed.includes(name))
-      : Boolean(name && !allowed.includes(name));
-
-    if (!isBlockedCmd) return false;
-
-    const trackerKey = `${matched.key}__${name || "raw"}`;
+    const trackerKey = `${matched.key}__${targetCmd}`;
     if (shouldSendWarnOnSecondSameTry(trackerKey)) {
       await sendWarningReply(ctx);
     }
@@ -273,27 +249,6 @@ async function getChats(api, threadsData, usersData) {
   return [...arr.filter(x => !x.isGroup), ...arr.filter(x => x.isGroup)];
 }
 
-function installGuard() {
-  const cmds = global.GoatBot?.commands;
-  if (!cmds?.values) return;
-  for (const cmd of cmds.values()) {
-    if (!cmd || cmd.config?.name === "cmdaccess" || cmd.__siyamW) continue;
-    for (const h of ["onStart", "onChat"]) {
-      if (typeof cmd[h] === "function") {
-        const orig = cmd[h];
-        cmd[h] = async function (ctx) {
-          try {
-            const blocked = await global.__SIYAM_CHECK_LIMIT__({ ...(ctx || {}), cmd }, cmd.config?.name);
-            if (blocked) return null;
-          } catch {}
-          return orig.apply(this, arguments);
-        };
-      }
-    }
-    cmd.__siyamW = true;
-  }
-}
-
 function buildLimitedListMessage() {
   const entries = Object.entries(loadDB().users || {});
   if (!entries.length) {
@@ -301,18 +256,38 @@ function buildLimitedListMessage() {
   }
   let msg = `╭━━〔 🔒 𝐋𝐈𝐌𝐈𝐓𝐄𝐃 𝐔𝐒𝐄𝐑𝐒 (${entries.length}) 🔒 〕━━╮\n\n`;
   entries.forEach(([uid, inf], i) => {
-    const allowedText = Array.isArray(inf.allowed) && inf.allowed.length ? inf.allowed.join(", ") : "None";
-    msg += `🔹 *${i + 1}. ${inf.name || "User"}*\n 📱 ${BT}${uid}${BT}\n ✅ Allowed: ${allowedText}\n\n`;
+    const limitedList = getLimitedCmdsList(inf);
+    const limitedText = limitedList.length ? limitedList.join(", ") : "None";
+    msg += `🔹 *${i + 1}. ${inf.name || "User"}*\n 📱 ${BT}${uid}${BT}\n 🚫 Limited: ${limitedText}\n\n`;
   });
   msg += `💡 রিপ্লাইয়ে ${BT}remove 1${BT} লিখুন লিমিট রিমুভ করতে।\n👑 *Copyright Owner: Siyam*`;
   return { empty: false, text: msg, list: entries };
+}
+
+function removeUserByIndexOrTarget(idxOneBased, fallbackTarget) {
+  const db = loadDB();
+  const entries = Object.entries(db.users || {});
+  const idx = idxOneBased - 1;
+  if (idx >= 0 && idx < entries.length) {
+    const [uid, inf] = entries[idx];
+    delete db.users[uid];
+    saveDB(db);
+    return { uid, name: inf?.name || "User" };
+  }
+  if (fallbackTarget && !fallbackTarget.isGroup && db.users[fallbackTarget.number]) {
+    const inf = db.users[fallbackTarget.number];
+    delete db.users[fallbackTarget.number];
+    saveDB(db);
+    return { uid: fallbackTarget.number, name: inf?.name || fallbackTarget.name || "User" };
+  }
+  return null;
 }
 
 module.exports = {
   config: {
     name: "cmdaccess",
     aliases: ["limit"],
-    version: "1.8",
+    version: "3.1",
     author: "Siyam",
     countDown: 2,
     role: 2,
@@ -320,14 +295,7 @@ module.exports = {
     noPrefix: true
   },
 
-  onLoad() {
-    installGuard();
-    setTimeout(installGuard, 2000);
-    setTimeout(installGuard, 5000);
-  },
-
   async onStart({ message, event, args, commandName }) {
-    installGuard();
     const reply = (t, cb) => message.reply(t, cb);
     const body = toSafeText(event?.body).trim();
     const sub = toSafeText(args?.[0]).toLowerCase();
@@ -371,7 +339,6 @@ module.exports = {
   },
 
   async onChat(ctx) {
-    installGuard();
     if (Number(ctx?.role || 0) < 2) return;
     const b = toSafeText(ctx?.event?.body).trim();
     if (/^cmd\s+access$/i.test(b)) return this.onStart({ ...ctx, args: ["access"], commandName: "cmdaccess" });
@@ -386,15 +353,11 @@ module.exports = {
     if (Reply.step === "SHOW_REMOVE") {
       const rem = txt.match(/^(?:remove|unlimit)\s+(\d+)$/i);
       if (!rem) return;
+      const num = parseInt(rem[1], 10);
+      const removed = removeUserByIndexOrTarget(num, null);
       const entries = Object.entries(loadDB().users || {});
-      const idx = parseInt(rem[1], 10) - 1;
-      const target = entries[idx];
-      if (!target) return reply(`❌ ১ থেকে ${entries.length} এর মধ্যে নম্বর দিন!`);
-      const [uid, inf] = target;
-      const db = loadDB();
-      delete db.users[uid];
-      saveDB(db);
-      return reply(`✅ *Limit Removed!*\n👤 *User:* ${inf?.name || "User"} (${BT}${uid}${BT})\n🔓 এখন সে সব কমান্ড ব্যবহার করতে পারবে।\n\n👑 *Copyright Owner: Siyam*`);
+      if (!removed) return reply(`❌ ১ থেকে ${Math.max(1, entries.length)} এর মধ্যে নম্বর দিন!`);
+      return reply(`✅ *Limit Removed!*\n👤 *User:* ${removed.name} (${BT}${removed.uid}${BT})\n🔓 এখন সে সব কমান্ড ব্যবহার করতে পারবে।\n\n👑 *Copyright Owner: Siyam*`);
     }
 
     if (Reply.step === "CMD" && /^cmd\s+limit$/i.test(txt)) {
@@ -414,7 +377,7 @@ module.exports = {
           if (t.isGroup) msg += `🔸 *${String(i + 1).padStart(2, "0")}.* ${t.name}\n`;
         });
       }
-      msg += `\n🎯 রিপ্লাই দিন:\n👉 ${BT}limit [নং] cmd 1,2,3${BT} বা ${BT}limit [নং] 1-10${BT}\n🔓 ${BT}unlimit [নং]${BT}\n👑 *Copyright Owner: Siyam*`;
+      msg += `\n🎯 রিপ্লাই দিন:\n👉 ${BT}limit [নং] 7,2,5${BT} বা ${BT}limit [নং] 1-21${BT}\n🔓 ${BT}unlimit [নং]${BT}\n👑 *Copyright Owner: Siyam*`;
       return reply(msg, (err, info) => {
         if (!err && info?.messageID) {
           global.GoatBot.onReply.set(info.messageID, {
@@ -432,23 +395,22 @@ module.exports = {
     if (Reply.step === "USER") {
       const un = txt.match(/^(?:unlimit|remove)\s+(\d+)$/i);
       if (un) {
-        const t = Reply.targets[parseInt(un[1], 10) - 1];
-        if (!t || t.isGroup) return reply("❌ সঠিক ইনবক্স নম্বর দিন!");
-        const db = loadDB();
-        delete db.users[t.number];
-        saveDB(db);
-        return reply(`✅ *Limit Removed:* ${t.name} (${BT}${t.number}${BT})\n👑 *Copyright Owner: Siyam*`);
+        const num = parseInt(un[1], 10);
+        const t = Array.isArray(Reply.targets) ? Reply.targets[num - 1] : null;
+        const removed = removeUserByIndexOrTarget(num, t);
+        if (!removed) return reply("❌ সঠিক নম্বর দিন!");
+        return reply(`✅ *Limit Removed:* ${removed.name} (${BT}${removed.uid}${BT})\n👑 *Copyright Owner: Siyam*`);
       }
       const lim = txt.match(/^limit\s+(\d+)\s+(.+)$/i);
       if (lim) {
         const t = Reply.targets[parseInt(lim[1], 10) - 1];
         if (!t || t.isGroup) return reply("❌ সঠিক ইনবক্স ইউজার নম্বর দিন!");
-        const allowed = parseCmds(lim[2], Reply.allCmds);
-        if (!allowed.length) return reply(`❌ সঠিক কমান্ড নম্বর দিন! যেমন: ${BT}limit 1 cmd 1,2,3${BT}`);
+        const limited = parseCmds(lim[2], Reply.allCmds);
+        if (!limited.length) return reply(`❌ সঠিক কমান্ড নম্বর বা রেঞ্জ দিন! যেমন: ${BT}limit 6 7,2,5${BT} বা ${BT}limit 6 1-21${BT}`);
         const db = loadDB();
-        db.users[t.number] = { name: t.name, allowed };
+        db.users[t.number] = { name: t.name, limited };
         saveDB(db);
-        return reply(`✅ *Limit Set!*\n👤 *User:* ${t.name} (${BT}${t.number}${BT})\n🔐 *Allowed (${allowed.length}):* ${allowed.join(", ")}\n\n👑 *Copyright Owner: Siyam*`);
+        return reply(`✅ *Limit Set!*\n👤 *User:* ${t.name} (${BT}${t.number}${BT})\n🚫 *Limited (${limited.length}):* ${limited.join(", ")}\n✅ বাকি সব কমান্ড চালু আছে।\n\n👑 *Copyright Owner: Siyam*`);
       }
     }
   }
