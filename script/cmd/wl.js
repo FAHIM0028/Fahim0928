@@ -6,6 +6,14 @@ const path = require("path");
 const CACHE_DIR = path.join(process.cwd(), "cache");
 const WL_STATE_FILE = path.join(CACHE_DIR, "whitelist_state.json");
 
+function normalizeId(val) {
+  if (val == null) return "";
+  if (typeof val === "object") {
+    val = val.id || val.jid || val.lid || val.userID || val.threadID || "";
+  }
+  return String(val).trim().split(":")[0].split("@")[0];
+}
+
 function getConfigRef() {
   if (global?.GoatBot?.config) {
     if (!global.GoatBot.config.whiteListMode) {
@@ -26,7 +34,9 @@ function getConfigRef() {
     return {
       whiteListMode: {
         enable: Boolean(stored.enable),
-        whiteListIds: Array.isArray(stored.whiteListIds) ? stored.whiteListIds.map(String) : []
+        whiteListIds: Array.isArray(stored.whiteListIds)
+          ? stored.whiteListIds.map(normalizeId).filter(Boolean)
+          : []
       }
     };
   } catch (_) {
@@ -41,41 +51,57 @@ function getConfigRef() {
 
 function saveConfigRef(cfg) {
   try {
+    const cleanIds = Array.from(
+      new Set((cfg.whiteListMode?.whiteListIds || []).map(normalizeId).filter(Boolean))
+    );
+    cfg.whiteListMode = {
+      enable: Boolean(cfg.whiteListMode?.enable),
+      whiteListIds: cleanIds
+    };
+
     if (global?.GoatBot?.config) {
       global.GoatBot.config.whiteListMode = cfg.whiteListMode;
     }
-    if (global?.client?.dirConfig && fs.existsSync(global.client.dirConfig)) {
-      fs.writeFileSync(global.client.dirConfig, JSON.stringify(cfg, null, 2));
-      return;
-    }
+
     fs.ensureDirSync(CACHE_DIR);
-    fs.writeJsonSync(
-      WL_STATE_FILE,
-      {
-        enable: Boolean(cfg.whiteListMode?.enable),
-        whiteListIds: Array.isArray(cfg.whiteListMode?.whiteListIds) ? cfg.whiteListMode.whiteListIds : []
-      },
-      { spaces: 2 }
-    );
+    fs.writeJsonSync(WL_STATE_FILE, cfg.whiteListMode, { spaces: 2 });
+
+    if (global?.client?.dirConfig && fs.existsSync(global.client.dirConfig)) {
+      const diskCfg = fs.readJsonSync(global.client.dirConfig, { throws: false }) || {};
+      diskCfg.whiteListMode = cfg.whiteListMode;
+      fs.writeFileSync(global.client.dirConfig, JSON.stringify(diskCfg, null, 2));
+    }
   } catch (_) {}
 }
 
 function extractUids(event = {}, args = []) {
-  const mentions = event?.mentions || event?.message?.extendedTextMessage?.contextInfo?.mentionedJid || {};
+  const mentions =
+    event?.mentions ||
+    event?.message?.extendedTextMessage?.contextInfo?.mentionedJid ||
+    event?.message?.contextInfo?.mentionedJid ||
+    {};
+
   if (Array.isArray(mentions) && mentions.length > 0) {
-    return mentions.map((j) => String(j).split(":")[0].split("@")[0]).filter(Boolean);
+    return mentions.map(normalizeId).filter(Boolean);
   }
   if (typeof mentions === "object" && Object.keys(mentions).length > 0) {
-    return Object.keys(mentions).map((j) => String(j).split(":")[0].split("@")[0]).filter(Boolean);
+    return Object.keys(mentions).map(normalizeId).filter(Boolean);
   }
   if (event?.messageReply?.senderID) {
-    return [String(event.messageReply.senderID).split(":")[0].split("@")[0]];
+    const id = normalizeId(event.messageReply.senderID);
+    return id ? [id] : [];
   }
-  const replyPart = event?.message?.extendedTextMessage?.contextInfo?.participant;
+  const replyPart =
+    event?.message?.extendedTextMessage?.contextInfo?.participant ||
+    event?.message?.contextInfo?.participant;
   if (replyPart) {
-    return [String(replyPart).split(":")[0].split("@")[0]];
+    const id = normalizeId(replyPart);
+    return id ? [id] : [];
   }
-  return args.slice(1).map((arg) => String(arg).replace(/\D/g, "")).filter((d) => d.length > 0);
+  return args
+    .slice(1)
+    .map((arg) => String(arg).replace(/\D/g, ""))
+    .filter((d) => d.length > 0);
 }
 
 async function resolveName(uid, usersData, api, event) {
@@ -153,80 +179,76 @@ module.exports = {
     switch (String(args[0] || "").toLowerCase()) {
       case "add":
       case "-a": {
-        if (args[1] || event?.messageReply || event?.message?.extendedTextMessage?.contextInfo?.participant || Object.keys(event?.mentions || {}).length > 0) {
-          const uids = extractUids(event, args);
-          if (!uids.length) return reply(t("missingIdAdd"));
+        const uids = extractUids(event, args);
+        if (!uids.length) return reply(t("missingIdAdd"));
 
-          const notAdminIds = [];
-          const adminIds = [];
-          for (const uid of uids) {
-            if (config.whiteListMode.whiteListIds.includes(uid)) adminIds.push(uid);
-            else notAdminIds.push(uid);
-          }
-
-          config.whiteListMode.whiteListIds.push(...notAdminIds);
-          const getNames = await Promise.all(
-            uids.map(async (uid) => ({ uid, name: await resolveName(uid, usersData, api, event) }))
-          );
-          saveConfigRef(config);
-
-          return reply(
-            (notAdminIds.length > 0
-              ? t(
-                  "added",
-                  notAdminIds.length,
-                  getNames
-                    .filter((x) => notAdminIds.includes(x.uid))
-                    .map(({ uid, name }) => `• ${name} (${uid})`)
-                    .join("\n")
-                )
-              : "") +
-              (adminIds.length > 0
-                ? t("alreadyAdmin", adminIds.length, adminIds.map((uid) => `• ${uid}`).join("\n"))
-                : "")
-          );
-        } else {
-          return reply(t("missingIdAdd"));
+        const currentIds = config.whiteListMode.whiteListIds.map(normalizeId);
+        const notAdminIds = [];
+        const adminIds = [];
+        for (const uid of uids) {
+          if (currentIds.includes(uid)) adminIds.push(uid);
+          else if (!notAdminIds.includes(uid)) notAdminIds.push(uid);
         }
+
+        config.whiteListMode.whiteListIds = [...currentIds, ...notAdminIds];
+        const getNames = await Promise.all(
+          uids.map(async (uid) => ({ uid, name: await resolveName(uid, usersData, api, event) }))
+        );
+        saveConfigRef(config);
+
+        return reply(
+          (notAdminIds.length > 0
+            ? t(
+                "added",
+                notAdminIds.length,
+                getNames
+                  .filter((x) => notAdminIds.includes(x.uid))
+                  .map(({ uid, name }) => `• ${name} (${uid})`)
+                  .join("\n")
+              )
+            : "") +
+            (adminIds.length > 0
+              ? t("alreadyAdmin", adminIds.length, adminIds.map((uid) => `• ${uid}`).join("\n"))
+              : "")
+        );
       }
 
       case "remove":
       case "-r": {
-        if (args[1]) {
-          const uids = extractUids(event, args);
-          const notAdminIds = [];
-          const adminIds = [];
-          for (const uid of uids) {
-            if (config.whiteListMode.whiteListIds.includes(uid)) adminIds.push(uid);
-            else notAdminIds.push(uid);
+        const uids = extractUids(event, args);
+        if (!uids.length) return reply(t("missingIdRemove"));
+
+        const currentIds = config.whiteListMode.whiteListIds.map(normalizeId);
+        const notAdminIds = [];
+        const adminIds = [];
+        for (const uid of uids) {
+          if (currentIds.includes(uid)) {
+            if (!adminIds.includes(uid)) adminIds.push(uid);
+          } else if (!notAdminIds.includes(uid)) {
+            notAdminIds.push(uid);
           }
-
-          for (const uid of adminIds) {
-            const idx = config.whiteListMode.whiteListIds.indexOf(uid);
-            if (idx !== -1) config.whiteListMode.whiteListIds.splice(idx, 1);
-          }
-
-          const getNames = await Promise.all(
-            adminIds.map(async (uid) => ({ uid, name: await resolveName(uid, usersData, api, event) }))
-          );
-          saveConfigRef(config);
-
-          return reply(
-            (adminIds.length > 0
-              ? t("removed", adminIds.length, getNames.map(({ uid, name }) => `• ${name} (${uid})`).join("\n"))
-              : "") +
-              (notAdminIds.length > 0
-                ? t("notAdmin", notAdminIds.length, notAdminIds.map((uid) => `• ${uid}`).join("\n"))
-                : "")
-          );
-        } else {
-          return reply(t("missingIdRemove"));
         }
+
+        config.whiteListMode.whiteListIds = currentIds.filter((id) => !adminIds.includes(id));
+
+        const getNames = await Promise.all(
+          adminIds.map(async (uid) => ({ uid, name: await resolveName(uid, usersData, api, event) }))
+        );
+        saveConfigRef(config);
+
+        return reply(
+          (adminIds.length > 0
+            ? t("removed", adminIds.length, getNames.map(({ uid, name }) => `• ${name} (${uid})`).join("\n"))
+            : "") +
+            (notAdminIds.length > 0
+              ? t("notAdmin", notAdminIds.length, notAdminIds.map((uid) => `• ${uid}`).join("\n"))
+              : "")
+        );
       }
 
       case "list":
       case "-l": {
-        const list = config.whiteListMode.whiteListIds || [];
+        const list = (config.whiteListMode.whiteListIds || []).map(normalizeId).filter(Boolean);
         const getNames = await Promise.all(
           list.map(async (uid) => ({ uid, name: await resolveName(uid, usersData, api, event) }))
         );
