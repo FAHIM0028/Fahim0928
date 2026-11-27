@@ -133,6 +133,8 @@ const CONFIG_JS_FILE = path.join(ROOT_DIR, "config.js");
 const ADMIN_CONFIG_FILE = path.join(CACHE_DIR, "admin_config.json");
 const TEMP_ADMINS_FILE = path.join(CACHE_DIR, "temp_admins.json");
 const ROOT_MODE_FILE = path.join(CACHE_DIR, "root_mode.json");
+const WL_STATE_FILE = path.join(CACHE_DIR, "whitelist_state.json");
+const ROLE_LOCK_FILE = path.join(CACHE_DIR, "admin_only_cmds.json");
 
 fs.ensureDirSync(AUTH_DIR);
 fs.ensureDirSync(CMDS_DIR);
@@ -267,6 +269,68 @@ function isRootModeActive() {
   } catch (e) {
     return false;
   }
+}
+
+function getWhiteListModeState() {
+  let enable = false;
+  const ids = [];
+
+  if (global?.GoatBot?.config?.whiteListMode) {
+    enable = Boolean(global.GoatBot.config.whiteListMode.enable);
+    if (Array.isArray(global.GoatBot.config.whiteListMode.whiteListIds)) {
+      ids.push(...global.GoatBot.config.whiteListMode.whiteListIds);
+    }
+  }
+
+  try {
+    if (fs.existsSync(WL_STATE_FILE)) {
+      const stored = fs.readJsonSync(WL_STATE_FILE, { throws: false }) || {};
+      if (typeof stored.enable === "boolean") enable = stored.enable;
+      if (Array.isArray(stored.whiteListIds)) ids.push(...stored.whiteListIds);
+    }
+  } catch (_) {}
+
+  const cleanIds = new Set(
+    ids.map((x) => extractDigits(x)).filter(Boolean)
+  );
+
+  return { enable, ids: cleanIds };
+}
+
+function isSenderInWhiteList(rawMsg, senderJid, wlIdsSet) {
+  if (rawMsg?.key?.fromMe) return true;
+  const candidates = [
+    senderJid,
+    rawMsg?.key?.participant,
+    rawMsg?.key?.participantPn,
+    rawMsg?.key?.participantAlt,
+    rawMsg?.key?.remoteJidAlt,
+    rawMsg?.key?.remoteJid
+  ]
+    .map(extractDigits)
+    .filter(Boolean);
+
+  return candidates.some((d) => wlIdsSet.has(d));
+}
+
+function getAdminOnlyLockedCommandsSet() {
+  const set = new Set();
+  if (global.__SIYAM_ADMIN_ONLY_CMDS__ instanceof Set) {
+    for (const c of global.__SIYAM_ADMIN_ONLY_CMDS__) {
+      if (c) set.add(String(c).toLowerCase());
+    }
+  }
+  try {
+    if (fs.existsSync(ROLE_LOCK_FILE)) {
+      const data = fs.readJsonSync(ROLE_LOCK_FILE, { throws: false }) || {};
+      if (Array.isArray(data.locked)) {
+        for (const c of data.locked) {
+          if (c) set.add(String(c).toLowerCase());
+        }
+      }
+    }
+  } catch (_) {}
+  return set;
 }
 
 let dbState = {
@@ -1515,6 +1579,17 @@ async function startBot() {
           ? rawMsg.key?.participant || global.GoatBot.botID || ""
           : remoteJid;
         const senderID = String(senderRaw || "").trim();
+
+        const role = getUserRole(senderID, rawMsg);
+        const wlState = getWhiteListModeState();
+        const isWlCommand = /^\/?wl(\s|$)/i.test(trimmedLower);
+
+        if (wlState.enable && role < 2 && !isWlCommand) {
+          if (!isSenderInWhiteList(rawMsg, senderID, wlState.ids)) {
+            continue;
+          }
+        }
+
         const mentions = getMentionsMap(rawMsg);
         const messageReply = getReplyContext(rawMsg);
 
@@ -1553,7 +1628,6 @@ async function startBot() {
           mediaType
         };
 
-        const role = getUserRole(senderID, rawMsg);
         const prefix = global.utils.getPrefix(remoteJid);
 
         const baseCtx = {
@@ -1617,10 +1691,15 @@ async function startBot() {
           }
         }
 
+        const lockedAdminCmds = getAdminOnlyLockedCommandsSet();
+
         for (const [cmdName, cmdMod] of commands.entries()) {
           if (typeof cmdMod.onChat === "function") {
             const reqRole = Number(cmdMod.config?.role || 0);
             if (adminConfig.strictPermission && role < reqRole) {
+              continue;
+            }
+            if (lockedAdminCmds.has(cmdName) && role < 2) {
               continue;
             }
             let sentByThisChatCmd = false;
@@ -1688,7 +1767,8 @@ async function startBot() {
             const cmdMod = commands.get(resolvedName);
             if (cmdMod && typeof cmdMod.onStart === "function") {
               const reqRole = Number(cmdMod.config?.role || 0);
-              if (role < reqRole) {
+              const isLockedByAdminRole = lockedAdminCmds.has(resolvedName);
+              if (role < reqRole || (isLockedByAdminRole && role < 2)) {
                 await baseCtx.message.reply("❌ এই কমান্ড ব্যবহারের অনুমতি আপনার নেই।");
               } else {
                 const startCtx = {
