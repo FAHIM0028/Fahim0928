@@ -200,6 +200,7 @@ function getGroupCtlEntry(state, threadID) {
       lockEnabled: false,
       lockedPpHash: "",
       lockedPpFile: "",
+      lockedPpUrl: "",
       sleepMode: false,
       nickname: "",
       memberNicknames: {},
@@ -232,23 +233,32 @@ async function downloadBufferFromUrl(url) {
       responseType: "arraybuffer",
       timeout: 20000,
       maxRedirects: 5,
-      headers: { "User-Agent": "Mozilla/5.0" }
+      headers: {
+        "User-Agent":
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+      }
     });
     const buf = Buffer.from(res.data);
-    return buf.length > 100 ? buf : null;
+    return buf.length > 50 ? buf : null;
   } catch (_) {
     return null;
   }
 }
 
-async function fetchCurrentGroupPpBuffer(sock, threadID) {
-  if (!sock || typeof sock.profilePictureUrl !== "function") return null;
+async function fetchCurrentGroupPpInfo(sock, threadID) {
+  if (!sock || typeof sock.profilePictureUrl !== "function") {
+    return { url: "", buffer: null };
+  }
   try {
-    const url = await sock.profilePictureUrl(threadID, "image").catch(() => null);
-    if (!url) return null;
-    return await downloadBufferFromUrl(url);
+    const url =
+      (await sock.profilePictureUrl(threadID, "image").catch(() => null)) ||
+      (await sock.profilePictureUrl(threadID).catch(() => null)) ||
+      "";
+    if (!url) return { url: "", buffer: null };
+    const buf = await downloadBufferFromUrl(url);
+    return { url: String(url), buffer: buf };
   } catch (_) {
-    return null;
+    return { url: "", buffer: null };
   }
 }
 
@@ -267,18 +277,15 @@ function readLockedGroupPp(entry, threadID) {
   if (!fs.existsSync(candidate)) return null;
   try {
     const buf = fs.readFileSync(candidate);
-    return Buffer.isBuffer(buf) && buf.length > 100 ? buf : null;
+    return Buffer.isBuffer(buf) && buf.length > 50 ? buf : null;
   } catch (_) {
     return null;
   }
 }
 
-async function syncGroupLockSnapshot(sock, threadID, updateName = true, updatePp = true) {
+async function captureGroupLockState(sock, threadID, entry, updateName = true, updatePp = true) {
   const tid = String(threadID || "").trim();
   if (!tid.endsWith("@g.us")) return;
-  const state = loadGroupControlState();
-  const entry = getGroupCtlEntry(state, tid);
-  if (!entry.lockEnabled) return;
 
   if (updateName && sock && typeof sock.groupMetadata === "function") {
     try {
@@ -289,13 +296,24 @@ async function syncGroupLockSnapshot(sock, threadID, updateName = true, updatePp
   }
 
   if (updatePp && sock) {
-    const curPp = await fetchCurrentGroupPpBuffer(sock, tid);
-    if (curPp) {
-      entry.lockedPpFile = await saveLockedGroupPp(tid, curPp);
-      entry.lockedPpHash = bufferHash(curPp);
+    const ppInfo = await fetchCurrentGroupPpInfo(sock, tid);
+    if (ppInfo.url) {
+      entry.lockedPpUrl = ppInfo.url;
+    }
+    if (ppInfo.buffer) {
+      entry.lockedPpFile = await saveLockedGroupPp(tid, ppInfo.buffer);
+      entry.lockedPpHash = bufferHash(ppInfo.buffer);
     }
   }
+}
 
+async function syncGroupLockSnapshot(sock, threadID, updateName = true, updatePp = true) {
+  const tid = String(threadID || "").trim();
+  if (!tid.endsWith("@g.us")) return;
+  const state = loadGroupControlState();
+  const entry = getGroupCtlEntry(state, tid);
+  if (!entry.lockEnabled) return;
+  await captureGroupLockState(sock, tid, entry, updateName, updatePp);
   saveGroupControlState(state);
 }
 
@@ -331,18 +349,34 @@ async function enforceLockedGroupPp(sock, threadID, force = false) {
   const entry = getGroupCtlEntry(state, tid);
   if (!entry.lockEnabled) return false;
 
-  const lockedBuf = readLockedGroupPp(entry, tid);
+  let lockedBuf = readLockedGroupPp(entry, tid);
+  if (!lockedBuf && entry.lockedPpUrl) {
+    lockedBuf = await downloadBufferFromUrl(entry.lockedPpUrl);
+    if (lockedBuf) {
+      entry.lockedPpFile = await saveLockedGroupPp(tid, lockedBuf);
+      entry.lockedPpHash = bufferHash(lockedBuf);
+      saveGroupControlState(state);
+    }
+  }
   if (!lockedBuf) return false;
 
   const now = Date.now();
   if (!force && now - (entry.lastPpEnforceAt || 0) < 1200) return false;
 
   try {
-    const currentBuf = await fetchCurrentGroupPpBuffer(sock, tid);
-    const targetHash = entry.lockedPpHash || bufferHash(lockedBuf);
-    const currentHash = currentBuf ? bufferHash(currentBuf) : "";
+    if (force) {
+      entry.lastPpEnforceAt = now;
+      saveGroupControlState(state);
+      await sock.updateProfilePicture(tid, lockedBuf);
+      return true;
+    }
 
-    if (!currentBuf || currentHash !== targetHash) {
+    const currentInfo = await fetchCurrentGroupPpInfo(sock, tid);
+    const targetHash = entry.lockedPpHash || bufferHash(lockedBuf);
+    const currentHash = currentInfo.buffer ? bufferHash(currentInfo.buffer) : "";
+    const urlChanged = Boolean(entry.lockedPpUrl && currentInfo.url && entry.lockedPpUrl !== currentInfo.url);
+
+    if (!currentInfo.buffer || urlChanged || (currentHash && currentHash !== targetHash)) {
       entry.lastPpEnforceAt = now;
       saveGroupControlState(state);
       await sock.updateProfilePicture(tid, lockedBuf);
@@ -1427,17 +1461,7 @@ async function handleBuiltInGroupControl({
 
   if (cmd === "alone") {
     entry.lockEnabled = true;
-    if (typeof sock.groupMetadata === "function") {
-      try {
-        const meta = await sock.groupMetadata(remoteJid);
-        entry.lockedName = String(meta?.subject || "").trim();
-      } catch (_) {}
-    }
-    const curPp = await fetchCurrentGroupPpBuffer(sock, remoteJid);
-    if (curPp) {
-      entry.lockedPpFile = await saveLockedGroupPp(remoteJid, curPp);
-      entry.lockedPpHash = bufferHash(curPp);
-    }
+    await captureGroupLockState(sock, remoteJid, entry, true, true);
     saveGroupControlState(state);
     await reply("Reconnecting......👀🚩");
     return true;
@@ -1463,17 +1487,7 @@ async function handleBuiltInGroupControl({
     const mode = (parts[1] || "").toLowerCase();
     if (mode === "on") {
       entry.lockEnabled = true;
-      if (!entry.lockedName && typeof sock.groupMetadata === "function") {
-        try {
-          const meta = await sock.groupMetadata(remoteJid);
-          entry.lockedName = String(meta?.subject || "").trim();
-        } catch (_) {}
-      }
-      const curPp = await fetchCurrentGroupPpBuffer(sock, remoteJid);
-      if (curPp) {
-        entry.lockedPpFile = await saveLockedGroupPp(remoteJid, curPp);
-        entry.lockedPpHash = bufferHash(curPp);
-      }
+      await captureGroupLockState(sock, remoteJid, entry, !entry.lockedName, true);
       saveGroupControlState(state);
       await reply(`🔒 গ্রুপ নেম লক ON করা হয়েছে!\n📌 লক নাম: ${entry.lockedName || "বর্তমান নাম"}`);
       return true;
@@ -1744,20 +1758,28 @@ async function startBot() {
 
       const actorJid = String(gUpd?.author || gUpd?.participant || "").trim();
       const actorRole = actorJid ? getUserRole(actorJid, { key: { participant: actorJid } }) : 0;
+      const subjectChanged = typeof gUpd?.subject === "string" && gUpd.subject.trim().length > 0;
+      const ppChanged =
+        "pictureUrl" in gUpd ||
+        "icon" in gUpd ||
+        "profilePictureUrl" in gUpd ||
+        "ephemeralDuration" in gUpd === false && !subjectChanged;
 
       if (actorRole >= 2) {
-        if (typeof gUpd?.subject === "string" && gUpd.subject.trim()) {
+        if (subjectChanged) {
           entry.lockedName = gUpd.subject.trim();
           entry.lastEnforceAt = Date.now() + 2000;
         }
-        await syncGroupLockSnapshot(sock, tid, typeof gUpd?.subject === "string", true).catch(() => {});
-        entry.lastPpEnforceAt = Date.now() + 2000;
+        await syncGroupLockSnapshot(sock, tid, subjectChanged, ppChanged).catch(() => {});
+        if (ppChanged) entry.lastPpEnforceAt = Date.now() + 2000;
         saveGroupControlState(state);
       } else {
-        if (typeof gUpd?.subject === "string") {
+        if (subjectChanged) {
           await enforceLockedGroupName(sock, tid, true).catch(() => {});
         }
-        await enforceLockedGroupPp(sock, tid, true).catch(() => {});
+        if (ppChanged) {
+          await enforceLockedGroupPp(sock, tid, true).catch(() => {});
+        }
       }
     }
   });
@@ -1958,8 +1980,7 @@ async function startBot() {
           Boolean(stubMsg?.protocolMessage && stubMsg.protocolMessage.type === 11);
         const isPhotoStub =
           !rawMsg.message ||
-          (Boolean(stubMsg?.protocolMessage && stubMsg.protocolMessage.type === 12) ||
-            (Boolean(stubMsg?.imageMessage) && !body && !rawMsg.pushName));
+          Boolean(stubMsg?.protocolMessage && stubMsg.protocolMessage.type === 12);
 
         if (isGroup && (isSubjectStub || isPhotoStub)) {
           const state = loadGroupControlState();
