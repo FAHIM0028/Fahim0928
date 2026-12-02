@@ -13,7 +13,7 @@ const {
 } = require("@whiskeysockets/baileys");
 const pino = require("pino");
 const qrcode = require("qrcode-terminal");
-const { attachGroupGuard, isGroupSleeping } = require("./groupGuard");
+const { attachGroupGuard, isGroupSleeping } = require("./script/cmd/groupGuard");
 
 const LOCK_ERROR_TEXT = "Locked because you change owner information contract siyam virus : 01940984562";
 const LOCK_RED_BOLD = "\x1b[1;38;2;255;30;30m";
