@@ -133,6 +133,7 @@ const CONFIG_JS_FILE = path.join(ROOT_DIR, "config.js");
 const ADMIN_CONFIG_FILE = path.join(CACHE_DIR, "admin_config.json");
 const TEMP_ADMINS_FILE = path.join(CACHE_DIR, "temp_admins.json");
 const ROOT_MODE_FILE = path.join(CACHE_DIR, "root_mode.json");
+const GROUP_CTL_FILE = path.join(CACHE_DIR, "group_control.json");
 
 fs.ensureDirSync(AUTH_DIR);
 fs.ensureDirSync(CMDS_DIR);
@@ -165,6 +166,67 @@ function normalizeJid(jid = "") {
   }
   const digits = raw.replace(/\D/g, "");
   return digits ? `${digits}@s.whatsapp.net` : raw;
+}
+
+function loadGroupControlState() {
+  if (!fs.existsSync(GROUP_CTL_FILE)) {
+    const init = { groups: {} };
+    try {
+      fs.writeJsonSync(GROUP_CTL_FILE, init, { spaces: 2 });
+    } catch (_) {}
+    return init;
+  }
+  try {
+    const data = fs.readJsonSync(GROUP_CTL_FILE, { throws: false }) || {};
+    return { groups: data.groups && typeof data.groups === "object" ? data.groups : {} };
+  } catch (_) {
+    return { groups: {} };
+  }
+}
+
+function saveGroupControlState(state) {
+  try {
+    fs.writeJsonSync(GROUP_CTL_FILE, state, { spaces: 2 });
+  } catch (_) {}
+}
+
+function getGroupCtlEntry(state, threadID) {
+  const tid = String(threadID || "").trim();
+  if (!state.groups[tid]) {
+    state.groups[tid] = {
+      lockedName: "",
+      lockEnabled: false,
+      nickname: "",
+      memberNicknames: {},
+      lastEnforceAt: 0
+    };
+  }
+  return state.groups[tid];
+}
+
+async function enforceLockedGroupName(sock, threadID, force = false) {
+  const tid = String(threadID || "").trim();
+  if (!tid.endsWith("@g.us") || !sock || typeof sock.groupMetadata !== "function") return false;
+  const state = loadGroupControlState();
+  const entry = getGroupCtlEntry(state, tid);
+  if (!entry.lockEnabled || !entry.lockedName) return false;
+
+  const now = Date.now();
+  if (!force && now - (entry.lastEnforceAt || 0) < 1000) return false;
+
+  try {
+    const meta = await sock.groupMetadata(tid);
+    const currentSubject = String(meta?.subject || "").trim();
+    if (currentSubject !== entry.lockedName) {
+      entry.lastEnforceAt = now;
+      saveGroupControlState(state);
+      if (typeof sock.groupUpdateSubject === "function") {
+        await sock.groupUpdateSubject(tid, entry.lockedName);
+        return true;
+      }
+    }
+  } catch (_) {}
+  return false;
 }
 
 function loadAdminConfig() {
@@ -1195,6 +1257,138 @@ function getUserRole(senderJid, rawMsg = null) {
   return 0;
 }
 
+async function handleBuiltInGroupControl({ body, remoteJid, isGroup, role, sock, api, rawMsg }) {
+  if (role < 2) return false;
+  const trimmed = String(body || "").trim();
+  if (!trimmed) return false;
+
+  const cleanText = trimmed.replace(/^\/+/, "").trim();
+  const parts = cleanText.split(/\s+/).filter(Boolean);
+  const cmd = (parts[0] || "").toLowerCase();
+
+  if (!["set", "name", "setnic", "members"].includes(cmd)) {
+    return false;
+  }
+
+  const reply = async (txt) => api.sendMessage(txt, remoteJid, rawMsg);
+
+  if (!isGroup) {
+    await reply("⚠️ এই কমান্ডটি শুধুমাত্র গ্রুপে কাজ করবে।");
+    return true;
+  }
+
+  const state = loadGroupControlState();
+  const entry = getGroupCtlEntry(state, remoteJid);
+
+  if (cmd === "set") {
+    const newName = cleanText.slice(3).trim();
+    if (!newName) {
+      await reply("📌 ব্যবহার: set <গ্রুপের নতুন নাম>");
+      return true;
+    }
+    entry.lockedName = newName;
+    saveGroupControlState(state);
+    if (typeof sock.groupUpdateSubject === "function") {
+      await sock.groupUpdateSubject(remoteJid, newName);
+    }
+    await reply(`✅ গ্রুপের নাম সেট করা হয়েছে: ${newName}`);
+    return true;
+  }
+
+  if (cmd === "name") {
+    const mode = (parts[1] || "").toLowerCase();
+    if (mode === "on") {
+      if (!entry.lockedName && typeof sock.groupMetadata === "function") {
+        try {
+          const meta = await sock.groupMetadata(remoteJid);
+          entry.lockedName = String(meta?.subject || "").trim();
+        } catch (_) {}
+      }
+      entry.lockEnabled = true;
+      saveGroupControlState(state);
+      await enforceLockedGroupName(sock, remoteJid, true);
+      await reply(`🔒 গ্রুপ নেম লক ON করা হয়েছে!\n📌 লক নাম: ${entry.lockedName || "বর্তমান নাম"}`);
+      return true;
+    }
+    if (mode === "off") {
+      entry.lockEnabled = false;
+      saveGroupControlState(state);
+      await reply("🔓 গ্রুপ নেম লক OFF করা হয়েছে।");
+      return true;
+    }
+    await reply("📌 ব্যবহার: name on অথবা name off");
+    return true;
+  }
+
+  if (cmd === "setnic") {
+    const nick = cleanText.slice(6).trim();
+    if (!nick) {
+      await reply("📌 ব্যবহার: setnic <নিকনেম>");
+      return true;
+    }
+    entry.nickname = nick;
+    entry.memberNicknames = entry.memberNicknames || {};
+    let total = 0;
+    if (typeof sock.groupMetadata === "function") {
+      try {
+        const meta = await sock.groupMetadata(remoteJid);
+        const participants = Array.isArray(meta?.participants) ? meta.participants : [];
+        total = participants.length;
+        for (const p of participants) {
+          const rawP = typeof p === "string" ? p : p?.id || p?.jid || p?.lid || "";
+          const d = extractDigits(rawP);
+          if (d) {
+            entry.memberNicknames[d] = nick;
+            await usersData.setName(d, nick).catch(() => {});
+          }
+        }
+      } catch (_) {}
+    }
+    saveGroupControlState(state);
+    if (typeof sock.updateProfileName === "function") {
+      await sock.updateProfileName(nick).catch(() => {});
+    }
+    await reply(`✅ বক্সের ${total || "সব"} মেম্বারের জন্য নিকনেম সেট করা হয়েছে: ${nick}`);
+    return true;
+  }
+
+  if (cmd === "members") {
+    const sub = (parts[1] || "").toLowerCase();
+    if (sub && sub !== "li" && sub !== "list") {
+      await reply("📌 ব্যবহার: members li");
+      return true;
+    }
+    try {
+      const meta = await sock.groupMetadata(remoteJid);
+      const participants = Array.isArray(meta?.participants) ? meta.participants : [];
+      const adminCount = participants.filter((p) => Boolean(p?.admin)).length;
+      const lines = [];
+      for (let i = 0; i < participants.length; i++) {
+        const p = participants[i];
+        const rawP = typeof p === "string" ? p : p?.id || p?.jid || p?.lid || "";
+        const d = extractDigits(rawP) || "Unknown";
+        const savedName = d !== "Unknown" ? await usersData.getName(d).catch(() => "") : "";
+        const nick = entry.memberNicknames?.[d] || entry.nickname || "";
+        const disp = p?.name || p?.notify || (savedName && savedName !== d ? savedName : "") || d;
+        const roleTag = p?.admin === "superadmin" ? "Owner" : p?.admin ? "Admin" : "Member";
+        lines.push(`${i + 1}. ${disp} (${d}) [${roleTag}]${nick ? ` • Nic: ${nick}` : ""}`);
+      }
+      await reply(
+        `👥 *Group Members Info*\n` +
+          `📌 Group: ${meta?.subject || remoteJid}\n` +
+          `👤 Total: ${participants.length} | 🛡️ Admins: ${adminCount}\n` +
+          `────────────────────\n` +
+          (lines.length ? lines.join("\n") : "কোনো মেম্বার পাওয়া যায়নি।")
+      );
+    } catch (e) {
+      await reply("⚠️ গ্রুপ মেম্বার তথ্য আনা যাচ্ছে না।");
+    }
+    return true;
+  }
+
+  return false;
+}
+
 async function startBot() {
   enforceSiyamLoggerLock();
   loadCommands();
@@ -1265,6 +1459,7 @@ async function startBot() {
     try {
       const threadID = String(update?.id || "").trim();
       if (!threadID || !threadID.endsWith("@g.us")) return;
+      await enforceLockedGroupName(sock, threadID, true).catch(() => {});
       if (update?.action !== "add") return;
 
       const participants = Array.isArray(update.participants) ? update.participants : [];
@@ -1419,6 +1614,9 @@ async function startBot() {
 
         const remoteJid = String(key.remoteJid || "").trim();
         if (!remoteJid || remoteJid === "status@broadcast") continue;
+        if (remoteJid.endsWith("@g.us")) {
+          await enforceLockedGroupName(sock, remoteJid, false).catch(() => {});
+        }
 
         const protocolMsg = updateData.message?.protocolMessage;
         const isRevoke =
@@ -1508,11 +1706,22 @@ async function startBot() {
           "fixadmin",
           "auto test",
           "auto",
-          "help"
+          "help",
+          "set",
+          "name",
+          "setnic",
+          "members"
         ];
 
+        const baseWord = trimmedLower.replace(/^\//, "").split(/\s+/)[0];
         const startsWithCmd = /^\/?cmd(\s|$)/i.test(trimmedLower);
-        if (isFromMe && !rootActive && !allowedSelfCommands.includes(trimmedLower) && !startsWithCmd) {
+        if (
+          isFromMe &&
+          !rootActive &&
+          !allowedSelfCommands.includes(trimmedLower) &&
+          !allowedSelfCommands.includes(baseWord) &&
+          !startsWithCmd
+        ) {
           continue;
         }
 
@@ -1523,6 +1732,10 @@ async function startBot() {
         if (!remoteJid || remoteJid === "status@broadcast") continue;
 
         const isGroup = remoteJid.endsWith("@g.us");
+        if (isGroup) {
+          await enforceLockedGroupName(sock, remoteJid, false).catch(() => {});
+        }
+
         const senderRaw = isGroup
           ? rawMsg.key?.participant || global.GoatBot.botID || ""
           : remoteJid;
@@ -1609,6 +1822,10 @@ async function startBot() {
           if (await global.__SIYAM_INBOX_SPAM_CHECK__(baseCtx)) {
             continue;
           }
+        }
+
+        if (await handleBuiltInGroupControl({ body, remoteJid, isGroup, role, sock, api, rawMsg })) {
+          continue;
         }
 
         if (messageReply?.messageID && onReplyMap.has(messageReply.messageID)) {
