@@ -404,10 +404,7 @@ function attachGroupGuard({
         if (!subjectChanged && !ppChanged) continue;
 
         const actorJid = String(gUpd?.author || gUpd?.participant || "").trim();
-
-        if (isBotSelfActor(sock, actorJid, null)) {
-          continue;
-        }
+        if (isBotSelfActor(sock, actorJid, null)) continue;
 
         const admin = await isAdminActor(sock, tid, actorJid, null, getUserRole);
         if (admin) {
@@ -428,6 +425,35 @@ function attachGroupGuard({
     }
   });
 
+  sock.ev.on("messages.upsert", async ({ messages }) => {
+    if (!Array.isArray(messages)) return;
+    for (const rawMsg of messages) {
+      try {
+        const tid = String(rawMsg?.key?.remoteJid || "").trim();
+        if (!tid.endsWith("@g.us")) continue;
+        const { isSubjectStub, isPhotoStub } = detectStubKinds(rawMsg);
+        if (!isSubjectStub && !isPhotoStub) continue;
+
+        const actorJid = String(rawMsg?.key?.participant || rawMsg?.participant || "").trim();
+        if (isBotSelfActor(sock, actorJid, rawMsg)) continue;
+
+        const state = loadGroupControlState();
+        const entry = getGroupCtlEntry(state, tid);
+        if (!entry.lockEnabled) continue;
+
+        const admin = await isAdminActor(sock, tid, actorJid, rawMsg, getUserRole);
+        if (admin) {
+          await syncGroupLockSnapshot(sock, tid, isSubjectStub, isPhotoStub);
+        } else {
+          if (isSubjectStub) await restoreLockedName(sock, tid);
+          if (isPhotoStub) await restoreLockedPp(sock, tid);
+        }
+      } catch (err) {
+        reportErr("UPSERT_GROUP_STUB", err);
+      }
+    }
+  });
+
   return {
     isGroupSleeping,
     async handleStubUpdate({ rawMsg, remoteJid, isGroup, role }) {
@@ -436,10 +462,7 @@ function attachGroupGuard({
       if (!isSubjectStub && !isPhotoStub) return false;
 
       const actorJid = String(rawMsg.key.participant || rawMsg.participant || "").trim();
-
-      if (isBotSelfActor(sock, actorJid, rawMsg)) {
-        return true;
-      }
+      if (isBotSelfActor(sock, actorJid, rawMsg)) return true;
 
       const state = loadGroupControlState();
       const entry = getGroupCtlEntry(state, remoteJid);
@@ -478,7 +501,7 @@ function attachGroupGuard({
       const reply = async (txt) => api.sendMessage(txt, remoteJid, rawMsg);
 
       if (!isGroup) {
-        await reply("⚠️।");
+        await reply("⚠️ এই কমান্ডটি শুধুমাত্র গ্রুপে কাজ করবে।");
         return true;
       }
 
@@ -530,7 +553,7 @@ function attachGroupGuard({
         if (typeof sock.groupUpdateSubject === "function") {
           await sock.groupUpdateSubject(remoteJid, newName);
         }
-        await reply(` 💗👀: ${newName}`);
+        await reply(`✅ গ্রুপের নাম সেট করা হয়েছে: ${newName}`);
         return true;
       }
 
@@ -542,7 +565,7 @@ function attachGroupGuard({
             await captureGroupNameState(sock, remoteJid, entry);
           }
           saveGroupControlState(state);
-          await reply(`🔒 !\n📌 লক নাম: ${entry.lockedName || "বর্তমান নাম"}`);
+          await reply(`🔒 গ্রুপ নেম লক ON করা হয়েছে!\n📌 লক নাম: ${entry.lockedName || "বর্তমান নাম"}`);
           return true;
         }
         if (mode === "off") {
