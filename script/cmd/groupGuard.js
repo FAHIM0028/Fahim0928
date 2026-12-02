@@ -7,11 +7,34 @@ const crypto = require("crypto");
 
 const ROOT_DIR = process.cwd();
 const CACHE_DIR = path.join(ROOT_DIR, "cache");
+const ADMIN_CONFIG_FILE = path.join(CACHE_DIR, "admin_config.json");
 const GROUP_CTL_FILE = path.join(CACHE_DIR, "group_control.json");
 const GROUP_PP_DIR = path.join(CACHE_DIR, "group_pp");
 
 fs.ensureDirSync(CACHE_DIR);
 fs.ensureDirSync(GROUP_PP_DIR);
+
+const ADMIN_NUMBERS = ["01940984562", "8801940984562"];
+const BOT_NUMBERS = ["01406281064", "8801406281064"];
+
+const ppRestoreInFlight = new Set();
+const nameRestoreInFlight = new Set();
+
+function normalizeDigits(val = "") {
+  let d = String(val || "").split("@")[0].split(":")[0].replace(/\D/g, "");
+  if (d.startsWith("00")) d = d.slice(2);
+  return d;
+}
+
+function samePhoneNumber(a = "", b = "") {
+  const da = normalizeDigits(a);
+  const db = normalizeDigits(b);
+  if (!da || !db) return false;
+  if (da === db) return true;
+  const sa = da.length > 10 ? da.slice(-10) : da;
+  const sb = db.length > 10 ? db.slice(-10) : db;
+  return sa.length === 10 && sa === sb;
+}
 
 function loadGroupControlState() {
   if (!fs.existsSync(GROUP_CTL_FILE)) {
@@ -36,14 +59,17 @@ function getGroupCtlEntry(state, threadID) {
       lockedPpHash: "",
       lockedPpFile: "",
       lockedPpUrl: "",
+      lastRestoredPpHash: "",
+      lastRestoredName: "",
       sleepMode: false,
       nickname: "",
-      memberNicknames: {},
-      lastEnforceAt: 0,
-      lastPpEnforceAt: 0
+      memberNicknames: {}
     };
   }
-  return state.groups[tid];
+  const e = state.groups[tid];
+  if (!("lastRestoredPpHash" in e)) e.lastRestoredPpHash = "";
+  if (!("lastRestoredName" in e)) e.lastRestoredName = "";
+  return e;
 }
 
 function isGroupSleeping(threadID) {
@@ -61,11 +87,115 @@ function bufferHash(buf) {
   return crypto.createHash("sha256").update(buf).digest("hex");
 }
 
+function getConfiguredAdminList() {
+  let cfg = global?.GoatBot?.adminConfig || null;
+  if (!cfg && fs.existsSync(ADMIN_CONFIG_FILE)) {
+    cfg = fs.readJsonSync(ADMIN_CONFIG_FILE, { throws: false }) || null;
+  }
+  const extraNums = [
+    ...(Array.isArray(cfg?.ownerNumbers) ? cfg.ownerNumbers : []),
+    ...(Array.isArray(cfg?.adminNumbers) ? cfg.adminNumbers : [])
+  ];
+  const lids = Array.isArray(cfg?.adminLids)
+    ? cfg.adminLids.map((x) => String(x || "").trim()).filter(Boolean)
+    : [];
+  return {
+    adminNums: [...ADMIN_NUMBERS, ...extraNums],
+    adminLids: new Set(lids)
+  };
+}
+
+function isBotSelfActor(sock, actorJid = "", rawMsg = null) {
+  if (rawMsg?.key?.fromMe) return true;
+
+  const candidates = [
+    actorJid,
+    rawMsg?.key?.participant,
+    rawMsg?.key?.participantAlt,
+    rawMsg?.key?.remoteJidAlt,
+    rawMsg?.participant,
+    sock?.user?.id,
+    sock?.user?.lid,
+    global?.GoatBot?.botID
+  ].filter(Boolean);
+
+  for (const c of candidates) {
+    for (const bn of BOT_NUMBERS) {
+      if (samePhoneNumber(c, bn)) return true;
+    }
+  }
+
+  const sockIds = [sock?.user?.id, sock?.user?.lid, global?.GoatBot?.botID]
+    .map((x) => normalizeDigits(x))
+    .filter(Boolean);
+  const actorCores = [
+    actorJid,
+    rawMsg?.key?.participant,
+    rawMsg?.key?.participantAlt,
+    rawMsg?.key?.remoteJidAlt,
+    rawMsg?.participant
+  ]
+    .map((x) => normalizeDigits(x))
+    .filter(Boolean);
+
+  return actorCores.some((ac) => sockIds.includes(ac));
+}
+
+async function isAdminActor(sock, threadID, actorJid = "", rawMsg = null, getUserRole = null) {
+  if (rawMsg?.key?.fromMe) return true;
+  if (typeof getUserRole === "function" && getUserRole(actorJid, rawMsg) >= 2) {
+    return true;
+  }
+
+  const { adminNums, adminLids } = getConfiguredAdminList();
+  const candidatesRaw = [
+    String(actorJid || "").trim(),
+    String(rawMsg?.key?.participant || "").trim(),
+    String(rawMsg?.key?.participantAlt || "").trim(),
+    String(rawMsg?.key?.remoteJidAlt || "").trim(),
+    String(rawMsg?.participant || "").trim()
+  ].filter(Boolean);
+
+  if (candidatesRaw.some((id) => adminLids.has(id))) return true;
+
+  for (const cand of candidatesRaw) {
+    for (const admNum of adminNums) {
+      if (samePhoneNumber(cand, admNum)) return true;
+    }
+  }
+
+  if (sock && typeof sock.groupMetadata === "function" && String(threadID || "").endsWith("@g.us")) {
+    const meta = await sock.groupMetadata(threadID).catch(() => null);
+    const participants = Array.isArray(meta?.participants) ? meta.participants : [];
+    for (const p of participants) {
+      const pIds = [
+        String(p?.id || "").trim(),
+        String(p?.jid || "").trim(),
+        String(p?.lid || "").trim(),
+        String(p?.phoneNumber || "").trim()
+      ].filter(Boolean);
+
+      const matchesActor = pIds.some(
+        (pid) =>
+          candidatesRaw.includes(pid) ||
+          candidatesRaw.some((c) => samePhoneNumber(c, pid))
+      );
+
+      if (matchesActor) {
+        if (pIds.some((pid) => adminLids.has(pid))) return true;
+        if (pIds.some((pid) => adminNums.some((an) => samePhoneNumber(pid, an)))) return true;
+      }
+    }
+  }
+
+  return false;
+}
+
 async function downloadBufferFromUrl(url) {
   if (!url) return null;
   const res = await axios.get(url, {
     responseType: "arraybuffer",
-    timeout: 20000,
+    timeout: 15000,
     maxRedirects: 5,
     headers: {
       "User-Agent":
@@ -111,17 +241,25 @@ async function captureGroupLockState(sock, threadID, entry, updateName = true, u
   if (!tid.endsWith("@g.us")) return;
 
   if (updateName && sock && typeof sock.groupMetadata === "function") {
-    const meta = await sock.groupMetadata(tid);
+    const meta = await sock.groupMetadata(tid).catch(() => null);
     const subj = String(meta?.subject || "").trim();
-    if (subj) entry.lockedName = subj;
+    if (subj) {
+      entry.lockedName = subj;
+      entry.lastRestoredName = "";
+    }
   }
 
   if (updatePp && sock) {
-    const ppInfo = await fetchCurrentGroupPpInfo(sock, tid);
-    if (ppInfo.url) entry.lockedPpUrl = ppInfo.url;
-    if (ppInfo.buffer) {
-      entry.lockedPpFile = await saveLockedGroupPp(tid, ppInfo.buffer);
-      entry.lockedPpHash = bufferHash(ppInfo.buffer);
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const ppInfo = await fetchCurrentGroupPpInfo(sock, tid);
+      if (ppInfo.url) entry.lockedPpUrl = ppInfo.url;
+      if (ppInfo.buffer) {
+        entry.lockedPpFile = await saveLockedGroupPp(tid, ppInfo.buffer);
+        entry.lockedPpHash = bufferHash(ppInfo.buffer);
+        entry.lastRestoredPpHash = "";
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 600));
     }
   }
 }
@@ -136,65 +274,101 @@ async function syncGroupLockSnapshot(sock, threadID, updateName = true, updatePp
   saveGroupControlState(state);
 }
 
-async function enforceLockedGroupName(sock, threadID, force = false) {
+async function restoreLockedName(sock, threadID) {
   const tid = String(threadID || "").trim();
   if (!tid.endsWith("@g.us") || !sock || typeof sock.groupMetadata !== "function") return false;
+  if (nameRestoreInFlight.has(tid)) return false;
+
   const state = loadGroupControlState();
   const entry = getGroupCtlEntry(state, tid);
   if (!entry.lockEnabled || !entry.lockedName) return false;
 
-  const now = Date.now();
-  if (!force && now - (entry.lastEnforceAt || 0) < 2500) return false;
+  nameRestoreInFlight.add(tid);
+  try {
+    const meta = await sock.groupMetadata(tid).catch(() => null);
+    const currentSubject = String(meta?.subject || "").trim();
+    if (!currentSubject || currentSubject === entry.lockedName) {
+      entry.lastRestoredName = "";
+      saveGroupControlState(state);
+      return false;
+    }
 
-  const meta = await sock.groupMetadata(tid);
-  const currentSubject = String(meta?.subject || "").trim();
-  if (currentSubject && currentSubject !== entry.lockedName) {
-    entry.lastEnforceAt = now;
+    if (currentSubject === entry.lastRestoredName) {
+      return false;
+    }
+
+    entry.lastRestoredName = currentSubject;
     saveGroupControlState(state);
+
     if (typeof sock.groupUpdateSubject === "function") {
       await sock.groupUpdateSubject(tid, entry.lockedName);
       return true;
     }
+    return false;
+  } finally {
+    nameRestoreInFlight.delete(tid);
   }
-  return false;
 }
 
-async function enforceLockedGroupPp(sock, threadID, force = false) {
+async function restoreLockedPp(sock, threadID) {
   const tid = String(threadID || "").trim();
   if (!tid.endsWith("@g.us") || !sock || typeof sock.updateProfilePicture !== "function") return false;
+  if (ppRestoreInFlight.has(tid)) return false;
+
   const state = loadGroupControlState();
   const entry = getGroupCtlEntry(state, tid);
   if (!entry.lockEnabled) return false;
 
-  const now = Date.now();
-  const cooldown = force ? 6000 : 10000;
-  if (now - (entry.lastPpEnforceAt || 0) < cooldown) return false;
+  ppRestoreInFlight.add(tid);
+  try {
+    let lockedBuf = readLockedGroupPp(entry, tid);
+    if (!lockedBuf && entry.lockedPpUrl) {
+      lockedBuf = await downloadBufferFromUrl(entry.lockedPpUrl).catch(() => null);
+      if (lockedBuf) {
+        entry.lockedPpFile = await saveLockedGroupPp(tid, lockedBuf);
+        entry.lockedPpHash = bufferHash(lockedBuf);
+      }
+    }
+    if (!lockedBuf) return false;
 
-  let lockedBuf = readLockedGroupPp(entry, tid);
-  if (!lockedBuf && entry.lockedPpUrl) {
-    lockedBuf = await downloadBufferFromUrl(entry.lockedPpUrl).catch(() => null);
-    if (lockedBuf) {
-      entry.lockedPpFile = await saveLockedGroupPp(tid, lockedBuf);
-      entry.lockedPpHash = bufferHash(lockedBuf);
+    const lockedHash = entry.lockedPpHash || bufferHash(lockedBuf);
+    const currentInfo = await fetchCurrentGroupPpInfo(sock, tid);
+    const currentHash = currentInfo.buffer ? bufferHash(currentInfo.buffer) : "";
+
+    if (currentHash && currentHash === lockedHash) {
+      entry.lastRestoredPpHash = "";
+      saveGroupControlState(state);
+      return false;
+    }
+
+    if (currentHash && currentHash === entry.lastRestoredPpHash) {
+      return false;
+    }
+
+    if (currentHash) {
+      entry.lastRestoredPpHash = currentHash;
       saveGroupControlState(state);
     }
+
+    await sock.updateProfilePicture(tid, lockedBuf);
+    return true;
+  } finally {
+    ppRestoreInFlight.delete(tid);
   }
-  if (!lockedBuf) return false;
+}
 
-  const currentInfo = await fetchCurrentGroupPpInfo(sock, tid);
-  const targetHash = entry.lockedPpHash || bufferHash(lockedBuf);
-  const currentHash = currentInfo.buffer ? bufferHash(currentInfo.buffer) : "";
+function detectStubKinds(rawMsg) {
+  const stubMsg = rawMsg?.message || {};
+  const stubType = Number(rawMsg?.messageStubType ?? -1);
+  const isSubjectStub =
+    stubType === 21 ||
+    Boolean(stubMsg?.groupInviteMessage) ||
+    Boolean(stubMsg?.protocolMessage && stubMsg.protocolMessage.type === 11);
+  const isPhotoStub =
+    stubType === 22 ||
+    Boolean(stubMsg?.protocolMessage && stubMsg.protocolMessage.type === 12);
 
-  const alreadyMatchesHash = Boolean(currentHash && currentHash === targetHash);
-  const alreadyMatchesUrl = Boolean(
-    !currentHash && entry.lockedPpUrl && currentInfo.url && entry.lockedPpUrl === currentInfo.url
-  );
-  if (alreadyMatchesHash || alreadyMatchesUrl) return false;
-
-  entry.lastPpEnforceAt = now;
-  saveGroupControlState(state);
-  await sock.updateProfilePicture(tid, lockedBuf);
-  return true;
+  return { isSubjectStub, isPhotoStub };
 }
 
 function attachGroupGuard({
@@ -213,22 +387,6 @@ function attachGroupGuard({
     }
   };
 
-  if (global.__SIYAM_GROUP_CTL_WATCHER__) {
-    clearInterval(global.__SIYAM_GROUP_CTL_WATCHER__);
-  }
-  global.__SIYAM_GROUP_CTL_WATCHER__ = setInterval(async () => {
-    try {
-      const state = loadGroupControlState();
-      for (const [tid, g] of Object.entries(state.groups)) {
-        if (!tid.endsWith("@g.us") || !g?.lockEnabled) continue;
-        await enforceLockedGroupName(sock, tid, false);
-        await enforceLockedGroupPp(sock, tid, false);
-      }
-    } catch (err) {
-      reportErr("GROUP_WATCHER", err);
-    }
-  }, 6000);
-
   sock.ev.on("groups.update", async (groupUpdates) => {
     if (!Array.isArray(groupUpdates)) return;
     for (const gUpd of groupUpdates) {
@@ -239,24 +397,31 @@ function attachGroupGuard({
         const entry = getGroupCtlEntry(state, tid);
         if (!entry.lockEnabled) continue;
 
-        const actorJid = String(gUpd?.author || gUpd?.participant || "").trim();
-        const actorRole = actorJid ? getUserRole(actorJid, { key: { participant: actorJid } }) : 0;
         const subjectChanged = typeof gUpd?.subject === "string" && gUpd.subject.trim().length > 0;
         const ppChanged =
           "pictureUrl" in gUpd || "icon" in gUpd || "profilePictureUrl" in gUpd;
 
-        if (actorRole >= 2) {
+        if (!subjectChanged && !ppChanged) continue;
+
+        const actorJid = String(gUpd?.author || gUpd?.participant || "").trim();
+
+        if (isBotSelfActor(sock, actorJid, null)) {
+          continue;
+        }
+
+        const admin = await isAdminActor(sock, tid, actorJid, null, getUserRole);
+        if (admin) {
           if (subjectChanged) {
             entry.lockedName = gUpd.subject.trim();
-            entry.lastEnforceAt = Date.now() + 2500;
+            entry.lastRestoredName = "";
           }
-          await syncGroupLockSnapshot(sock, tid, subjectChanged, ppChanged);
-          if (ppChanged) entry.lastPpEnforceAt = Date.now() + 4000;
           saveGroupControlState(state);
-        } else {
-          if (subjectChanged) await enforceLockedGroupName(sock, tid, true);
-          if (ppChanged) await enforceLockedGroupPp(sock, tid, true);
+          await syncGroupLockSnapshot(sock, tid, subjectChanged, ppChanged);
+          continue;
         }
+
+        if (subjectChanged) await restoreLockedName(sock, tid);
+        if (ppChanged) await restoreLockedPp(sock, tid);
       } catch (err) {
         reportErr("GROUPS_UPDATE", err);
       }
@@ -267,29 +432,38 @@ function attachGroupGuard({
     isGroupSleeping,
     async handleStubUpdate({ rawMsg, remoteJid, isGroup, role }) {
       if (!isGroup || !rawMsg?.key) return false;
-      const stubMsg = rawMsg.message || {};
-      const isSubjectStub =
-        Boolean(stubMsg?.groupInviteMessage) ||
-        Boolean(stubMsg?.protocolMessage && stubMsg.protocolMessage.type === 11);
-      const isPhotoStub =
-        Boolean(stubMsg?.protocolMessage && stubMsg.protocolMessage.type === 12);
-
+      const { isSubjectStub, isPhotoStub } = detectStubKinds(rawMsg);
       if (!isSubjectStub && !isPhotoStub) return false;
+
+      const actorJid = String(rawMsg.key.participant || rawMsg.participant || "").trim();
+
+      if (isBotSelfActor(sock, actorJid, rawMsg)) {
+        return true;
+      }
 
       const state = loadGroupControlState();
       const entry = getGroupCtlEntry(state, remoteJid);
       if (entry.lockEnabled) {
-        if (role >= 2) {
+        const admin =
+          role >= 2 || (await isAdminActor(sock, remoteJid, actorJid, rawMsg, getUserRole));
+
+        if (admin) {
           await syncGroupLockSnapshot(sock, remoteJid, isSubjectStub, isPhotoStub);
         } else {
-          if (isSubjectStub) await enforceLockedGroupName(sock, remoteJid, true);
-          if (isPhotoStub) await enforceLockedGroupPp(sock, remoteJid, true);
+          if (isSubjectStub) await restoreLockedName(sock, remoteJid);
+          if (isPhotoStub) await restoreLockedPp(sock, remoteJid);
         }
       }
       return true;
     },
     async handleCommand({ body, remoteJid, isGroup, role, rawMsg }) {
-      if (role < 2) return false;
+      const actorJid = String(rawMsg?.key?.participant || rawMsg?.participant || "").trim();
+      const allowed =
+        role >= 2 ||
+        isBotSelfActor(sock, actorJid, rawMsg) ||
+        (await isAdminActor(sock, remoteJid, actorJid, rawMsg, getUserRole));
+      if (!allowed) return false;
+
       const trimmed = String(body || "").trim();
       if (!trimmed) return false;
 
@@ -304,7 +478,7 @@ function attachGroupGuard({
       const reply = async (txt) => api.sendMessage(txt, remoteJid, rawMsg);
 
       if (!isGroup) {
-        await reply("⚠️ এই কমান্ডটি শুধুমাত্র গ্রুপে কাজ করবে।");
+        await reply("⚠️।");
         return true;
       }
 
@@ -329,14 +503,16 @@ function attachGroupGuard({
         const mode = (parts[1] || "").toLowerCase();
         if (mode === "off") {
           entry.lockEnabled = false;
+          entry.lastRestoredPpHash = "";
+          entry.lastRestoredName = "";
           saveGroupControlState(state);
-          await reply("🔓 গ্রুপ লক OFF করা হয়েছে।");
+          await reply("oky ..");
           return true;
         }
         entry.lockEnabled = true;
+        entry.lastRestoredPpHash = "";
+        entry.lastRestoredName = "";
         await captureGroupLockState(sock, remoteJid, entry, true, true);
-        entry.lastEnforceAt = Date.now() + 2500;
-        entry.lastPpEnforceAt = Date.now() + 4000;
         saveGroupControlState(state);
         await reply("Reconnecting......👀🚩");
         return true;
@@ -349,14 +525,12 @@ function attachGroupGuard({
           return true;
         }
         entry.lockedName = newName;
-        entry.lastEnforceAt = Date.now() + 3000;
-        entry.lastPpEnforceAt = Date.now() + 4000;
-        await captureGroupLockState(sock, remoteJid, entry, false, true);
+        entry.lastRestoredName = "";
         saveGroupControlState(state);
         if (typeof sock.groupUpdateSubject === "function") {
           await sock.groupUpdateSubject(remoteJid, newName);
         }
-        await reply(`✅ গ্রুপের নাম সেট করা হয়েছে: ${newName}`);
+        await reply(` 💗👀: ${newName}`);
         return true;
       }
 
@@ -364,17 +538,17 @@ function attachGroupGuard({
         const mode = (parts[1] || "").toLowerCase();
         if (mode === "on") {
           entry.lockEnabled = true;
-          await captureGroupLockState(sock, remoteJid, entry, !entry.lockedName, true);
-          entry.lastEnforceAt = Date.now() + 2500;
-          entry.lastPpEnforceAt = Date.now() + 4000;
+          if (!entry.lockedName) {
+            await captureGroupNameState(sock, remoteJid, entry);
+          }
           saveGroupControlState(state);
-          await reply(`🔒 গ্রুপ নেম লক ON করা হয়েছে!\n📌 লক নাম: ${entry.lockedName || "বর্তমান নাম"}`);
+          await reply(`🔒 !\n📌 লক নাম: ${entry.lockedName || "বর্তমান নাম"}`);
           return true;
         }
         if (mode === "off") {
           entry.lockEnabled = false;
           saveGroupControlState(state);
-          await reply("🔓 গ্রুপ নেম লক OFF করা হয়েছে।");
+          await reply("oky ..");
           return true;
         }
         await reply("📌 ব্যবহার: name on অথবা name off");
@@ -447,6 +621,11 @@ function attachGroupGuard({
 }
 
 module.exports = {
+  config: {
+    name: "groupguard",
+    author: "Siyamvirus",
+    credit: "Siyamvirus"
+  },
   attachGroupGuard,
   isGroupSleeping
 };
