@@ -307,7 +307,7 @@ async function enforceLockedGroupName(sock, threadID, force = false) {
   if (!entry.lockEnabled || !entry.lockedName) return false;
 
   const now = Date.now();
-  if (!force && now - (entry.lastEnforceAt || 0) < 1200) return false;
+  if (!force && now - (entry.lastEnforceAt || 0) < 1000) return false;
 
   try {
     const meta = await sock.groupMetadata(tid);
@@ -335,7 +335,7 @@ async function enforceLockedGroupPp(sock, threadID, force = false) {
   if (!lockedBuf) return false;
 
   const now = Date.now();
-  if (!force && now - (entry.lastPpEnforceAt || 0) < 2500) return false;
+  if (!force && now - (entry.lastPpEnforceAt || 0) < 1200) return false;
 
   try {
     const currentBuf = await fetchCurrentGroupPpBuffer(sock, tid);
@@ -1574,6 +1574,20 @@ async function startBot() {
   const api = createApiWrapper(sock);
   let onLoadExecuted = false;
 
+  if (global.__SIYAM_GROUP_CTL_WATCHER__) {
+    clearInterval(global.__SIYAM_GROUP_CTL_WATCHER__);
+  }
+  global.__SIYAM_GROUP_CTL_WATCHER__ = setInterval(async () => {
+    try {
+      const state = loadGroupControlState();
+      for (const [tid, g] of Object.entries(state.groups)) {
+        if (!tid.endsWith("@g.us") || !g?.lockEnabled) continue;
+        await enforceLockedGroupName(sock, tid, false).catch(() => {});
+        await enforceLockedGroupPp(sock, tid, false).catch(() => {});
+      }
+    } catch (_) {}
+  }, 4000);
+
   sock.ev.on("creds.update", saveCreds);
 
   sock.ev.on("connection.update", async (update) => {
@@ -1735,20 +1749,15 @@ async function startBot() {
         if (typeof gUpd?.subject === "string" && gUpd.subject.trim()) {
           entry.lockedName = gUpd.subject.trim();
           entry.lastEnforceAt = Date.now() + 2000;
-          saveGroupControlState(state);
         }
-        if (gUpd?.pictureUrl || gUpd?.icon) {
-          await syncGroupLockSnapshot(sock, tid, false, true).catch(() => {});
-          entry.lastPpEnforceAt = Date.now() + 2000;
-          saveGroupControlState(state);
-        }
+        await syncGroupLockSnapshot(sock, tid, typeof gUpd?.subject === "string", true).catch(() => {});
+        entry.lastPpEnforceAt = Date.now() + 2000;
+        saveGroupControlState(state);
       } else {
         if (typeof gUpd?.subject === "string") {
           await enforceLockedGroupName(sock, tid, true).catch(() => {});
         }
-        if (gUpd?.pictureUrl || gUpd?.icon) {
-          await enforceLockedGroupPp(sock, tid, true).catch(() => {});
-        }
+        await enforceLockedGroupPp(sock, tid, true).catch(() => {});
       }
     }
   });
@@ -1889,7 +1898,7 @@ async function startBot() {
 
     for (const rawMsg of messages) {
       try {
-        if (!rawMsg || !rawMsg.key || !rawMsg.message) continue;
+        if (!rawMsg || !rawMsg.key) continue;
 
         const body = getMessageText(rawMsg);
         const trimmedLower = String(body || "").trim().toLowerCase();
@@ -1943,11 +1952,14 @@ async function startBot() {
         const messageReply = getReplyContext(rawMsg);
         const role = getUserRole(senderID, rawMsg);
 
-        const stubMsg = rawMsg.message;
+        const stubMsg = rawMsg.message || {};
         const isSubjectStub =
           Boolean(stubMsg?.groupInviteMessage) ||
           Boolean(stubMsg?.protocolMessage && stubMsg.protocolMessage.type === 11);
-        const isPhotoStub = Boolean(stubMsg?.imageMessage && !body && !rawMsg.message?.conversation);
+        const isPhotoStub =
+          !rawMsg.message ||
+          (Boolean(stubMsg?.protocolMessage && stubMsg.protocolMessage.type === 12) ||
+            (Boolean(stubMsg?.imageMessage) && !body && !rawMsg.pushName));
 
         if (isGroup && (isSubjectStub || isPhotoStub)) {
           const state = loadGroupControlState();
@@ -1960,7 +1972,10 @@ async function startBot() {
               if (isPhotoStub) await enforceLockedGroupPp(sock, remoteJid, true).catch(() => {});
             }
           }
+          if (!rawMsg.message) continue;
         }
+
+        if (!rawMsg.message) continue;
 
         if (
           await handleBuiltInGroupControl({
