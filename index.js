@@ -1358,12 +1358,24 @@ async function startBot() {
 
   async function handleAngryReactionDelete(reactionItem) {
     const targetKey = reactionItem?.key;
-    const emoji = String(reactionItem?.reaction?.text || "").trim();
+    const rx = reactionItem?.reaction || {};
+    const emoji = String(rx.text || "").trim();
     if (!targetKey || !targetKey.id) return false;
     if (emoji !== "😡") return false;
 
     const remoteJid = String(targetKey.remoteJid || "").trim();
     if (!remoteJid) return false;
+
+    const isGroup = remoteJid.endsWith("@g.us");
+    const reactorKey = rx.key || {};
+    const reactorJid = String(
+      reactorKey.participant ||
+      reactorKey.participantAlt ||
+      (reactorKey.fromMe ? (sock.user?.id || global.GoatBot.botID) : (!isGroup ? remoteJid : ""))
+    ).trim();
+
+    const reactorRole = reactorKey.fromMe ? 2 : getUserRole(reactorJid, { key: reactorKey });
+    if (reactorRole < 2) return false;
 
     const isBotMessage = Boolean(targetKey.fromMe) || botSentMsgIds.has(String(targetKey.id));
     if (!isBotMessage) return false;
