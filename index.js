@@ -1244,7 +1244,7 @@ async function startBot() {
     version,
     logger: pino({ level: "silent" }),
     auth: state,
-    browser: ["Siyamvirus", "Chrome", "1.0.0"]
+    browser: ["Ubuntu", "Chrome", "20.0.04"]
   });
 
   const api = createApiWrapper(sock);
@@ -1261,9 +1261,23 @@ async function startBot() {
 
   sock.ev.on("creds.update", saveCreds);
 
+  const pairArgIdx = process.argv.indexOf("--pair");
+  const rawPairNum = pairArgIdx !== -1 ? process.argv[pairArgIdx + 1] : process.env.PAIR_NUMBER;
+  const cleanPairNum = String(rawPairNum || "").replace(/\D/g, "");
+  if (cleanPairNum && !sock.authState.creds.registered) {
+    setTimeout(async () => {
+      try {
+        const pairCode = await sock.requestPairingCode(cleanPairNum);
+        siyamInfo("PAIRING CODE", `Number: ${cleanPairNum} -> Code: ${pairCode}`);
+      } catch (err) {
+        siyamError("PAIRING_CODE", err);
+      }
+    }, 2500);
+  }
+
   sock.ev.on("connection.update", async (update) => {
     const { connection, lastDisconnect, qr } = update;
-    if (qr) {
+    if (qr && !cleanPairNum) {
       siyamInfo("QR CODE", "Scan with WhatsApp Linked Devices:");
       qrcode.generate(qr, { small: true });
     }
@@ -1321,7 +1335,7 @@ async function startBot() {
       if (isLoggedOut) {
         code405Streak = 0;
         clearAuthSessionFiles();
-        siyamInfo("SESSION", "Logged out (401). Cleared old session and generating fresh QR...");
+        siyamInfo("SESSION", "Logged out (401). Cleared old session and generating fresh code...");
         scheduleBotRestart(2000);
         return;
       }
@@ -1330,7 +1344,7 @@ async function startBot() {
         code405Streak += 1;
         if (code405Streak >= 3) {
           clearAuthSessionFiles();
-          siyamInfo("SESSION", "Repeated 405 detected. Cleared session for fresh QR...");
+          siyamInfo("SESSION", "Repeated 405 detected. Cleared session for fresh login...");
         }
         const backoffMs = Math.min(25000, 6000 * code405Streak);
         scheduleBotRestart(backoffMs);
