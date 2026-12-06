@@ -4,6 +4,7 @@ const fs = require("fs-extra");
 const path = require("path");
 const axios = require("axios");
 const crypto = require("crypto");
+const readline = require("readline");
 const {
   default: makeWASocket,
   useMultiFileAuthState,
@@ -143,6 +144,20 @@ fs.ensureDirSync(CACHE_DIR);
 
 let isRestartScheduled = false;
 let code405Streak = 0;
+let activeSock = null;
+let cliPromptActive = false;
+let pendingConnectNumber = "";
+let pairingCodeIssuedForSock = false;
+
+function normalizePhoneNumber(rawInput = "") {
+  let digits = String(rawInput || "")
+    .replace(/^\/?connect\s*/i, "")
+    .replace(/\D/g, "");
+  if (digits.startsWith("01") && digits.length === 11) {
+    digits = `88${digits}`;
+  }
+  return digits;
+}
 
 function clearAuthSessionFiles() {
   try {
@@ -167,6 +182,98 @@ function scheduleBotRestart(delayMs = 3000) {
       siyamError("FATAL_BOT", err);
     });
   }, Math.max(1000, Number(delayMs) || 3000));
+}
+
+async function triggerPairingCode(sockInstance, rawNumber) {
+  const cleanNum = normalizePhoneNumber(rawNumber);
+  if (!cleanNum || cleanNum.length < 10) {
+    console.log("সঠিক নম্বর দাও, যেমন: connect 8801406438573");
+    return false;
+  }
+  if (!sockInstance) {
+    pendingConnectNumber = cleanNum;
+    console.log("সকেট তৈরি হচ্ছে, রেডি হলেই কোড আসবে...");
+    return false;
+  }
+  if (sockInstance.authState?.creds?.registered) {
+    console.log("এই সেশনটি ইতিমধ্যে রেজিস্টার্ড আছে।");
+    return true;
+  }
+  try {
+    if (sockInstance.ws && sockInstance.ws.readyState !== 1) {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+    }
+    const code = await sockInstance.requestPairingCode(cleanNum);
+    pairingCodeIssuedForSock = true;
+    pendingConnectNumber = "";
+    console.log("\n==========================================");
+    console.log(`NUMBER       : ${cleanNum}`);
+    console.log(`PAIRING CODE : ${code}`);
+    console.log("==========================================\n");
+    return true;
+  } catch (err) {
+    pendingConnectNumber = cleanNum;
+    siyamError("PAIRING_CODE", err?.message || err);
+    console.log("Pairing Code আনতে সমস্যা হয়েছে, কয়েক সেকেন্ড পর আবার চেষ্টা হচ্ছে...");
+    return false;
+  }
+}
+
+function setupConnectTerminalPrompt() {
+  if (cliPromptActive) return;
+  if (!process.stdin || !process.stdin.isTTY) return;
+  cliPromptActive = true;
+
+  const rl = readline.createInterface({
+    input: process.stdin,
+    output: process.stdout
+  });
+
+  let awaitingNumberAfterConnect = false;
+
+  const promptNext = () => {
+    rl.question(awaitingNumberAfterConnect ? "number: " : "", async (line) => {
+      const trimmed = String(line || "").trim();
+      if (!trimmed) {
+        return promptNext();
+      }
+
+      if (awaitingNumberAfterConnect) {
+        awaitingNumberAfterConnect = false;
+        const num = normalizePhoneNumber(trimmed);
+        if (!num) {
+          console.log("নম্বর পাওয়া যায়নি। আবার লিখো: connect 8801406438573");
+          return promptNext();
+        }
+        clearAuthSessionFiles();
+        pairingCodeIssuedForSock = false;
+        pendingConnectNumber = num;
+        scheduleBotRestart(1000);
+        return promptNext();
+      }
+
+      if (/^\/?connect(\s|$)/i.test(trimmed)) {
+        const rest = trimmed.replace(/^\/?connect\s*/i, "").trim();
+        const num = normalizePhoneNumber(rest);
+        if (num) {
+          clearAuthSessionFiles();
+          pairingCodeIssuedForSock = false;
+          pendingConnectNumber = num;
+          scheduleBotRestart(1000);
+        } else {
+          awaitingNumberAfterConnect = true;
+        }
+        return promptNext();
+      }
+
+      return promptNext();
+    });
+  };
+
+  setTimeout(() => {
+    console.log("\n[CONNECT READY] নম্বর দিয়ে Pairing Code নিতে লিখো: connect 8801406438573 (অথবা শুধু connect)\n");
+    promptNext();
+  }, 1500);
 }
 
 process.on("uncaughtException", (err) => {
@@ -1236,6 +1343,7 @@ function getUserRole(senderJid, rawMsg = null) {
 async function startBot() {
   enforceSiyamLoggerLock();
   loadCommands();
+  setupConnectTerminalPrompt();
 
   const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
   const { version } = await fetchLatestBaileysVersion();
@@ -1246,6 +1354,9 @@ async function startBot() {
     auth: state,
     browser: ["Ubuntu", "Chrome", "20.0.04"]
   });
+
+  activeSock = sock;
+  pairingCodeIssuedForSock = false;
 
   const api = createApiWrapper(sock);
   const groupGuard = attachGroupGuard({
@@ -1262,31 +1373,38 @@ async function startBot() {
   sock.ev.on("creds.update", saveCreds);
 
   const pairArgIdx = process.argv.indexOf("--pair");
-  const rawPairNum = pairArgIdx !== -1 ? process.argv[pairArgIdx + 1] : process.env.PAIR_NUMBER;
-  const cleanPairNum = String(rawPairNum || "").replace(/\D/g, "");
-  if (cleanPairNum && !sock.authState.creds.registered) {
-    setTimeout(async () => {
-      try {
-        const pairCode = await sock.requestPairingCode(cleanPairNum);
-        siyamInfo("PAIRING CODE", `Number: ${cleanPairNum} -> Code: ${pairCode}`);
-      } catch (err) {
-        siyamError("PAIRING_CODE", err);
-      }
-    }, 2500);
+  const argNumber = pairArgIdx !== -1 ? normalizePhoneNumber(process.argv[pairArgIdx + 1]) : "";
+  const envNumber = normalizePhoneNumber(process.env.PAIR_NUMBER || "");
+  const initialPairNumber = argNumber || envNumber || pendingConnectNumber;
+
+  if (initialPairNumber && !sock.authState.creds.registered) {
+    pendingConnectNumber = initialPairNumber;
   }
 
   sock.ev.on("connection.update", async (update) => {
     const { connection, lastDisconnect, qr } = update;
-    if (qr && !cleanPairNum) {
-      siyamInfo("QR CODE", "Scan with WhatsApp Linked Devices:");
+
+    if (
+      pendingConnectNumber &&
+      !pairingCodeIssuedForSock &&
+      !sock.authState.creds.registered &&
+      (qr || connection === "connecting" || connection === "open")
+    ) {
+      await triggerPairingCode(sock, pendingConnectNumber);
+    }
+
+    if (qr && !pendingConnectNumber) {
+      siyamInfo("QR CODE", "Scan with WhatsApp Linked Devices (or type: connect 8801406438573):");
       qrcode.generate(qr, { small: true });
     }
+
     if (sock.user?.id) {
       global.GoatBot.botID = normalizeJid(sock.user.id);
     }
 
     if (connection === "open") {
       code405Streak = 0;
+      pendingConnectNumber = "";
       try {
         fs.writeJsonSync(SESSION_ACTIVE_FILE, {
           active: true,
@@ -1335,7 +1453,7 @@ async function startBot() {
       if (isLoggedOut) {
         code405Streak = 0;
         clearAuthSessionFiles();
-        siyamInfo("SESSION", "Logged out (401). Cleared old session and generating fresh code...");
+        siyamInfo("SESSION", "Logged out (401). Cleared old session...");
         scheduleBotRestart(2000);
         return;
       }
