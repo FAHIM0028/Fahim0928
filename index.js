@@ -134,11 +134,48 @@ const CONFIG_JS_FILE = path.join(ROOT_DIR, "config.js");
 const ADMIN_CONFIG_FILE = path.join(CACHE_DIR, "admin_config.json");
 const TEMP_ADMINS_FILE = path.join(CACHE_DIR, "temp_admins.json");
 const ROOT_MODE_FILE = path.join(CACHE_DIR, "root_mode.json");
+const SESSION_ACTIVE_FILE = path.join(ROOT_DIR, "session_active.json");
 
 fs.ensureDirSync(AUTH_DIR);
 fs.ensureDirSync(CMDS_DIR);
 fs.ensureDirSync(EVENTS_DIR);
 fs.ensureDirSync(CACHE_DIR);
+
+let isRestartScheduled = false;
+let code405Streak = 0;
+
+function clearAuthSessionFiles() {
+  try {
+    if (fs.existsSync(AUTH_DIR)) {
+      fs.rmSync(AUTH_DIR, { recursive: true, force: true });
+    }
+    fs.ensureDirSync(AUTH_DIR);
+  } catch (_) {}
+  try {
+    if (fs.existsSync(SESSION_ACTIVE_FILE)) {
+      fs.unlinkSync(SESSION_ACTIVE_FILE);
+    }
+  } catch (_) {}
+}
+
+function scheduleBotRestart(delayMs = 3000) {
+  if (isRestartScheduled) return;
+  isRestartScheduled = true;
+  setTimeout(() => {
+    isRestartScheduled = false;
+    startBot().catch((err) => {
+      siyamError("FATAL_BOT", err);
+    });
+  }, Math.max(1000, Number(delayMs) || 3000));
+}
+
+process.on("uncaughtException", (err) => {
+  siyamError("UNCAUGHT_EXCEPTION", err);
+});
+
+process.on("unhandledRejection", (reason) => {
+  siyamError("UNHANDLED_REJECTION", reason);
+});
 
 global.temp = global.temp || {};
 if (!global.temp.welcomeEvent) {
@@ -1235,6 +1272,14 @@ async function startBot() {
     }
 
     if (connection === "open") {
+      code405Streak = 0;
+      try {
+        fs.writeJsonSync(SESSION_ACTIVE_FILE, {
+          active: true,
+          botID: global.GoatBot.botID || "",
+          updatedAt: Date.now()
+        });
+      } catch (_) {}
       siyamInfo("ONLINE", `Connected as ${sock.user?.id || "WhatsApp Bot"}`);
       if (!onLoadExecuted) {
         onLoadExecuted = true;
@@ -1262,12 +1307,38 @@ async function startBot() {
     }
 
     if (connection === "close") {
-      const statusCode = lastDisconnect?.error?.output?.statusCode;
-      const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
-      siyamError("DISCONNECTED", `Code: ${statusCode}. Reconnecting: ${shouldReconnect}`);
-      if (shouldReconnect) {
-        setTimeout(() => startBot(), 3000);
+      const statusCode =
+        lastDisconnect?.error?.output?.statusCode ||
+        lastDisconnect?.error?.data?.statusCode ||
+        null;
+      const isLoggedOut = statusCode === DisconnectReason.loggedOut || statusCode === 401;
+      const isBadSession = statusCode === 405;
+
+      siyamError("DISCONNECTED", `Code: ${statusCode}. Reconnecting: true`);
+
+      onLoadExecuted = false;
+
+      if (isLoggedOut) {
+        code405Streak = 0;
+        clearAuthSessionFiles();
+        siyamInfo("SESSION", "Logged out (401). Cleared old session and generating fresh QR...");
+        scheduleBotRestart(2000);
+        return;
       }
+
+      if (isBadSession) {
+        code405Streak += 1;
+        if (code405Streak >= 3) {
+          clearAuthSessionFiles();
+          siyamInfo("SESSION", "Repeated 405 detected. Cleared session for fresh QR...");
+        }
+        const backoffMs = Math.min(25000, 6000 * code405Streak);
+        scheduleBotRestart(backoffMs);
+        return;
+      }
+
+      code405Streak = 0;
+      scheduleBotRestart(3500);
     }
   });
 
