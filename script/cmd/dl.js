@@ -7,6 +7,7 @@ const axios = require("axios");
 const { execFile } = require("child_process");
 
 const DL_CACHE_DIR = path.join(process.cwd(), "cache", "direct_dl_videos");
+const COOKIE_FILE = path.join(process.cwd(), "cache", "yt_cookies.txt");
 
 try {
   fs.ensureDirSync(DL_CACHE_DIR);
@@ -18,8 +19,12 @@ const CAPTION_HEADER =
   `   Enjoy 👀💤`;
 
 function extractUrl(text = "") {
-  const match = String(text).match(/https?:\/\/[^\s"'<>]+/i);
-  return match ? match[0].trim() : "";
+  const matches = String(text).match(/https?:\/\/[^\s"'<>]+/gi) || [];
+  for (const raw of matches) {
+    const clean = raw.replace(/[)\],.!?]+$/, "").trim();
+    if (clean) return clean;
+  }
+  return "";
 }
 
 function extractDriveId(url = "") {
@@ -61,6 +66,12 @@ function isTikTokUrl(url = "") {
   return /(?:vm\.|vt\.|m\.|www\.)?tiktok\.com/i.test(String(url));
 }
 
+function isFacebookUrl(url = "") {
+  return /(?:(?:vm\.|m\.|web\.|www\.)?facebook\.com|fb\.watch|fb\.com)/i.test(
+    String(url)
+  );
+}
+
 function isYouTubeUrl(url = "") {
   return /(?:youtube\.com|youtu\.be)/i.test(String(url));
 }
@@ -90,16 +101,21 @@ async function downloadBufferFromDirectUrl(targetUrl, cachePath) {
   return null;
 }
 
-function downloadWithYtDlp(url, outputPath) {
+function downloadWithYtDlp(url, outputPath, useCookies = false) {
   return new Promise((resolve) => {
     const args = [
       "-f",
       "mp4[ext=mp4]/best[ext=mp4]/best",
       "--no-playlist",
       "-o",
-      outputPath,
-      url
+      outputPath
     ];
+
+    if (useCookies && fs.existsSync(COOKIE_FILE)) {
+      args.unshift("--cookies", COOKIE_FILE);
+    }
+
+    args.push(url);
 
     execFile("yt-dlp", args, { timeout: 90000 }, (err) => {
       if (err) return resolve(null);
@@ -112,6 +128,49 @@ function downloadWithYtDlp(url, outputPath) {
       resolve(null);
     });
   });
+}
+
+function extractVideoUrlFromApi(data) {
+  if (!data || typeof data !== "object") return "";
+  const list = [
+    data.hd,
+    data.sd,
+    data.dl,
+    data.url,
+    data.download,
+    data.downloadUrl,
+    data.video,
+    data.mp4,
+    data.link,
+    data.data?.hd,
+    data.data?.sd,
+    data.data?.dl,
+    data.data?.url,
+    data.data?.download,
+    data.data?.downloadUrl,
+    data.data?.video,
+    data.data?.mp4,
+    data.result?.hd,
+    data.result?.sd,
+    data.result?.dl,
+    data.result?.url,
+    data.result?.download
+  ];
+
+  if (Array.isArray(data.medias)) {
+    for (const m of data.medias) {
+      if (m && typeof m.url === "string" && m.url.startsWith("http")) {
+        list.unshift(m.url);
+      }
+    }
+  }
+
+  for (const item of list) {
+    if (typeof item === "string" && item.startsWith("http")) {
+      return item;
+    }
+  }
+  return "";
 }
 
 async function fetchTikTokBuffer(url, cachePath) {
@@ -137,11 +196,37 @@ async function fetchTikTokBuffer(url, cachePath) {
     }
   } catch (_) {}
 
-  return downloadWithYtDlp(url, cachePath);
+  return downloadWithYtDlp(url, cachePath, false);
+}
+
+async function fetchFacebookBuffer(url, cachePath) {
+  const encoded = encodeURIComponent(url);
+  const endpoints = [
+    `https://api.siputzx.my.id/api/d/fbdl?url=${encoded}`,
+    `https://api.davidcyriltech.my.id/download/fbdl?url=${encoded}`,
+    `https://api.ryzendesu.vip/api/downloader/fbdl?url=${encoded}`,
+    `https://delirius-apiofc.vercel.app/download/facebook?url=${encoded}`
+  ];
+
+  for (const endpoint of endpoints) {
+    try {
+      const res = await axios.get(endpoint, {
+        timeout: 20000,
+        headers: { "User-Agent": "Mozilla/5.0" }
+      });
+      const dlUrl = extractVideoUrlFromApi(res?.data);
+      if (dlUrl) {
+        const buf = await downloadBufferFromDirectUrl(dlUrl, cachePath);
+        if (buf) return buf;
+      }
+    } catch (_) {}
+  }
+
+  return downloadWithYtDlp(url, cachePath, false);
 }
 
 async function fetchYouTubeBuffer(url, cachePath) {
-  const ytDlpBuf = await downloadWithYtDlp(url, cachePath);
+  const ytDlpBuf = await downloadWithYtDlp(url, cachePath, true);
   if (ytDlpBuf) return ytDlpBuf;
 
   try {
@@ -155,9 +240,11 @@ async function fetchYouTubeBuffer(url, cachePath) {
         },
         data: { url, videoQuality: "720" }
       })
-      .catch(() => axios.get(`https://api.cobalt.tools/api/json?url=${encoded}`, { timeout: 25000 }));
+      .catch(() =>
+        axios.get(`https://api.cobalt.tools/api/json?url=${encoded}`, { timeout: 25000 })
+      );
 
-    const dlUrl = res?.data?.url;
+    const dlUrl = res?.data?.url || extractVideoUrlFromApi(res?.data);
     if (dlUrl) {
       const buf = await downloadBufferFromDirectUrl(dlUrl, cachePath);
       if (buf) return buf;
@@ -187,6 +274,12 @@ async function fetchVideoPayload(rawUrl) {
   if (isTikTokUrl(cleanUrl)) {
     const ttBuf = await fetchTikTokBuffer(cleanUrl, cachePath);
     if (ttBuf) return ttBuf;
+    return null;
+  }
+
+  if (isFacebookUrl(cleanUrl)) {
+    const fbBuf = await fetchFacebookBuffer(cleanUrl, cachePath);
+    if (fbBuf) return fbBuf;
     return null;
   }
 
@@ -226,7 +319,7 @@ async function handleVideoDownload(message, rawInput, event = {}, api = null) {
   const videoPayload = await fetchVideoPayload(url);
   if (!videoPayload) {
     return sendReply(
-      "⚠️ এই লিংক থেকে ভিডিও ডাউনলোড করা যায়নি (সার্ভারে yt-dlp ইনস্টল থাকলে YouTube/TikTok আরও ভালো কাজ করবে)।",
+      "⚠️ এই লিংক থেকে ভিডিও ডাউনলোড করা যায়নি (সার্ভারে yt-dlp ইনস্টল থাকলে YouTube/TikTok/Facebook আরও ভালো কাজ করবে)।",
       message,
       event,
       api
@@ -249,12 +342,13 @@ async function handleVideoDownload(message, rawInput, event = {}, api = null) {
 module.exports = {
   config: {
     name: "dl",
-    aliases: ["video", "vdl", "download", "tt", "yt"],
-    version: "2.0.2",
+    aliases: ["video", "vdl", "download", "tt", "fb", "yt"],
+    version: "2.1.0",
     role: 0,
     author: "siyam-virus",
     credit: "siyam-virus",
-    description: "Download Direct, Google Drive, TikTok, and YouTube videos with custom header",
+    description:
+      "Download Direct, Google Drive, TikTok, Facebook/Reels, and YouTube videos with custom header",
     category: "media",
     countDown: 2,
     noPrefix: true
@@ -274,9 +368,16 @@ module.exports = {
     if (!url) return;
 
     const withoutCmd = body
-      .replace(/^(dl|video|vdl|download|tt|yt)\s+/i, "")
+      .replace(/^(dl|video|vdl|download|tt|fb|yt)\s+/i, "")
       .trim();
-    if (withoutCmd === url || body.trim() === url) {
+
+    if (
+      withoutCmd === url ||
+      body.trim() === url ||
+      isTikTokUrl(url) ||
+      isFacebookUrl(url) ||
+      isYouTubeUrl(url)
+    ) {
       await handleVideoDownload(message, url, event, api);
     }
   },
