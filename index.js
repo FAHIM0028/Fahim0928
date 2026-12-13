@@ -1539,6 +1539,8 @@ async function startBot() {
         const isAiCmd =
           trimmedLower === "ai ac" ||
           trimmedLower === "ai off" ||
+          trimmedLower === "b4" ||
+          trimmedLower === "b4 r" ||
           isAiChatActive(rawMsg.key?.remoteJid);
         if (
           isFromMe &&
@@ -1662,7 +1664,10 @@ async function startBot() {
         if (
           await handleAiMode({
             chatId: remoteJid,
+            senderId: senderID,
             text: body,
+            isBoss: role >= 2 || isFromMe,
+            senderName: rawMsg.pushName || "",
             mediaBuffer: primaryBuffer,
             mediaType,
             attachments,
