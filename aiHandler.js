@@ -2,7 +2,7 @@
 
 const axios = require("axios");
 
-const GEMINI_API_KEY = process.env.GEMINI_API_KEY || "আপনার_GEMINI_API_KEY_এখানে_দিন";
+const GEMINI_API_KEY = process.env.GEMINI_API_KEY || "AQ.Ab8RN6LOCG3ICpPQ3XqtMlGR4VAyWGifP-edFrzotJzoFsuLbw";
 
 const aiActiveChats = new Set();
 const chatHistories = new Map();
