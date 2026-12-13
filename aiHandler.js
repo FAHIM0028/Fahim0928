@@ -3,6 +3,7 @@
 const axios = require("axios");
 
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY || "AQ.Ab8RN6LOCG3ICpPQ3XqtMlGR4VAyWGifP-edFrzotJzoFsuLbw";
+const CHAT_MODEL = "gemini-3.5-flash-lite";
 
 const aiActiveChats = new Set();
 const chatHistories = new Map();
@@ -25,7 +26,7 @@ function wantsImageGeneration(text = "") {
 }
 
 async function generateAiImage(promptText) {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent?key=${GEMINI_API_KEY}`;
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent`;
   try {
     const res = await axios.post(
       url,
@@ -33,7 +34,13 @@ async function generateAiImage(promptText) {
         contents: [{ parts: [{ text: promptText }] }],
         generationConfig: { responseModalities: ["TEXT", "IMAGE"] }
       },
-      { timeout: 45000 }
+      {
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": GEMINI_API_KEY
+        },
+        timeout: 45000
+      }
     );
 
     const parts = res.data?.candidates?.[0]?.content?.parts || [];
@@ -55,9 +62,18 @@ async function generateAiImage(promptText) {
   }
 }
 
-async function askGemini(chatId, userText, mediaBuffer = null, mimeType = "image/jpeg") {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${GEMINI_API_KEY}`;
+async function callGeminiApi(payload) {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${CHAT_MODEL}:generateContent`;
+  return axios.post(url, payload, {
+    headers: {
+      "Content-Type": "application/json",
+      "x-goog-api-key": GEMINI_API_KEY
+    },
+    timeout: 40000
+  });
+}
 
+async function askGemini(chatId, userText, mediaBuffer = null, mimeType = "image/jpeg") {
   const history = chatHistories.get(chatId) || [];
   const currentParts = [];
 
@@ -81,15 +97,20 @@ async function askGemini(chatId, userText, mediaBuffer = null, mimeType = "image
   }
 
   try {
-    const res = await axios.post(
-      url,
-      {
+    let res;
+    try {
+      res = await callGeminiApi({
         systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
         contents: history,
         tools: [{ googleSearch: {} }]
-      },
-      { timeout: 40000 }
-    );
+      });
+    } catch (toolErr) {
+      // Google Search টুল সাপোর্ট না করলে সাধারণ মোডে অটো রিট্রাই করবে
+      res = await callGeminiApi({
+        systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+        contents: history
+      });
+    }
 
     const replyText = res.data?.candidates?.[0]?.content?.parts
       ?.map((p) => p.text || "")
