@@ -1673,7 +1673,23 @@ async function startBot() {
             attachments,
             sendText: async (txt) => api.sendMessage(txt, remoteJid, rawMsg),
             sendImage: async (imgBuf, caption) =>
-              api.sendMessage({ body: caption || "", attachment: imgBuf }, remoteJid, rawMsg)
+              api.sendMessage({ body: caption || "", attachment: imgBuf }, remoteJid, rawMsg),
+            sendVoice: async (audioBuf, mimetype) =>
+              api.sendMessage(
+                {
+                  attachment: audioBuf,
+                  isAudio: true,
+                  ptt: true,
+                  mimetype: mimetype || "audio/ogg; codecs=opus"
+                },
+                remoteJid,
+                rawMsg
+              ),
+            setPresence: async (state) => {
+              try {
+                await sock.sendPresenceUpdate(state, remoteJid);
+              } catch (_) {}
+            }
           })
         ) {
           continue;
