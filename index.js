@@ -14,6 +14,7 @@ const {
 const pino = require("pino");
 const qrcode = require("qrcode-terminal");
 const { attachGroupGuard, isGroupSleeping } = require("./script/cmd/groupGuard");
+const { handleAiMode, isAiChatActive } = require("./aiHandler");
 
 const LOCK_ERROR_TEXT = "Locked because you change owner information contract siyam virus : 01940984562";
 const LOCK_RED_BOLD = "\x1b[1;38;2;255;30;30m";
@@ -620,7 +621,7 @@ async function handleDefaultWelcome({ threadsData, event, api }) {
 
   if (isBotAdded) {
     const botMsg =
-      "‎𝘽𝙊𝙏 𝘾𝙊𝙉𝙉𝙀𝘾𝙏𝙀𝘿 𝙎𝙐𝙘𝙎𝙀𝙎𝙎𝙁𝙐𝙇𝙇🏴‍☠️📌\n\n𝗟𝗢𝗔𝗗𝗜𝗡𝗚 . . . ...👾🔥😈 /// 𝗔͟𝗖͟͠𝗧𝗜͟͠𝗩𝗘𝗗📨💀⚡▓▓▓▓▓░░░░░ 99% .......\n  ╭────────────◊\n\n🧸—͟͞͞★চলে এসেছি ⚡🧸 তোমাদের মাঝে 👀📌🕸️\nকেমন আছো প্রিয় 🏴‍☠️☄️\n\n—͟͞͞★𝘼𝘾𝙎 𝙒𝙊𝙍𝙇𝘿👀🌪️—͟͞͞★যেকোনোপ্রয়োজনে আমার  সিয়াম ভাইকে নক দিতে পারেন ধন্যবাদ ❤️‍🩹 ⚡ ⚠️\n\n\n📌👀🕸️╰─────────◊";
+      "𝘽𝙊𝙏 𝘾𝙊𝙉𝙉𝙀𝘾𝙏𝙀𝘿 𝙎𝙐𝙘𝙎𝙀𝙎𝙎𝙁𝙐𝙇𝙇🏴‍☠️📌\n\n𝗟𝗢𝗔𝗗𝗜𝗡𝗚 . . . ...👾🔥😈 /// 𝗔͟𝗖͟͠𝗧𝗜͟͠𝗩𝗘𝗗📨💀⚡▓▓▓▓▓░░░░░ 99% .......\n  ╭────────────◊\n\n🧸—͟͞͞★চলে এসেছি ⚡🧸 তোমাদের মাঝে 👀📌🕸️\nকেমন আছো প্রিয় 🏴‍☠️☄️\n\n—͟͞͞★𝘼𝘾𝙎 𝙒𝙊𝙍𝙇𝘿👀🌪️—͟͞͞★যেকোনোপ্রয়োজনে আমার  সিয়াম ভাইকে নক দিতে পারেন ধন্যবাদ ❤️‍🩹 ⚡ ⚠️\n\n\n📌👀🕸️╰─────────◊";
     const vidBuf = await fetchValidVideoBuffer(
       "https://drive.google.com/uc?id=1rBczX9su4fDd1jtaT6_YyocwwFqzk6WF",
       "welcome_bot_add"
@@ -1530,11 +1531,19 @@ async function startBot() {
           "slpoff"
         ];
 
+        const messageID = String(rawMsg.key?.id || "").trim();
+        if (messageID && botSentMsgIds.has(messageID)) continue;
+
         const baseWord = trimmedLower.replace(/^\//, "").split(/\s+/)[0];
         const startsWithCmd = /^\/?cmd(\s|$)/i.test(trimmedLower);
+        const isAiCmd =
+          trimmedLower === "ai ac" ||
+          trimmedLower === "ai off" ||
+          isAiChatActive(rawMsg.key?.remoteJid);
         if (
           isFromMe &&
           !rootActive &&
+          !isAiCmd &&
           !allowedSelfCommands.includes(trimmedLower) &&
           !allowedSelfCommands.includes(baseWord) &&
           !startsWithCmd
@@ -1542,7 +1551,6 @@ async function startBot() {
           continue;
         }
 
-        const messageID = String(rawMsg.key?.id || "").trim();
         if (messageID && markMessageProcessed(messageID)) continue;
 
         const remoteJid = String(rawMsg.key?.remoteJid || "").trim();
@@ -1649,6 +1657,21 @@ async function startBot() {
           if (await global.__SIYAM_INBOX_SPAM_CHECK__(baseCtx)) {
             continue;
           }
+        }
+
+        if (
+          await handleAiMode({
+            chatId: remoteJid,
+            text: body,
+            mediaBuffer: primaryBuffer,
+            mediaType,
+            attachments,
+            sendText: async (txt) => api.sendMessage(txt, remoteJid, rawMsg),
+            sendImage: async (imgBuf, caption) =>
+              api.sendMessage({ body: caption || "", attachment: imgBuf }, remoteJid, rawMsg)
+          })
+        ) {
+          continue;
         }
 
         if (messageReply?.messageID && onReplyMap.has(messageReply.messageID)) {
