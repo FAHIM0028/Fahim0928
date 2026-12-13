@@ -1,19 +1,98 @@
 "use strict";
 
+const fs = require("fs");
+const path = require("path");
 const axios = require("axios");
 
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY || "AQ.Ab8RN6LOCG3ICpPQ3XqtMlGR4VAyWGifP-edFrzotJzoFsuLbw";
 const CHAT_MODEL = "gemini-3.5-flash-lite";
 
+const BOSS_FILE = path.join(process.cwd(), "cache", "ai_bosses.json");
 const aiActiveChats = new Set();
 const chatHistories = new Map();
 
-const SYSTEM_PROMPT = `
-তুমি "Siyam Virus AI" — একজন অত্যন্ত বুদ্ধিমান, বন্ধুত্বপূর্ণ এবং অ্যাডভান্সড এআই অ্যাসিস্ট্যান্ট।
+function extractDigits(id = "") {
+  return String(id || "").split("@")[0].split(":")[0].replace(/\D/g, "");
+}
+
+function loadBossStore() {
+  try {
+    if (fs.existsSync(BOSS_FILE)) {
+      const data = JSON.parse(fs.readFileSync(BOSS_FILE, "utf8"));
+      if (Array.isArray(data)) {
+        return { bosses: data, muted: [] };
+      }
+      if (data && typeof data === "object") {
+        return {
+          bosses: Array.isArray(data.bosses) ? data.bosses : [],
+          muted: Array.isArray(data.muted) ? data.muted : []
+        };
+      }
+    }
+  } catch (_) {}
+  return { bosses: [], muted: [] };
+}
+
+function writeBossStore(store) {
+  try {
+    fs.mkdirSync(path.dirname(BOSS_FILE), { recursive: true });
+    fs.writeFileSync(BOSS_FILE, JSON.stringify(store, null, 2), "utf8");
+  } catch (_) {}
+}
+
+function saveBossId(senderId) {
+  const store = loadBossStore();
+  const norm = String(senderId || "").trim();
+  const digits = extractDigits(norm);
+
+  store.muted = store.muted.filter((x) => x !== norm && (!digits || x !== digits));
+  if (norm && !store.bosses.includes(norm)) store.bosses.push(norm);
+  if (digits && !store.bosses.includes(digits)) store.bosses.push(digits);
+
+  writeBossStore(store);
+}
+
+function removeBossId(senderId) {
+  const store = loadBossStore();
+  const norm = String(senderId || "").trim();
+  const digits = extractDigits(norm);
+
+  store.bosses = store.bosses.filter((x) => x !== norm && (!digits || x !== digits));
+  if (norm && !store.muted.includes(norm)) store.muted.push(norm);
+  if (digits && !store.muted.includes(digits)) store.muted.push(digits);
+
+  writeBossStore(store);
+}
+
+function checkBossStatus(senderId, isIndexBoss) {
+  const store = loadBossStore();
+  const norm = String(senderId || "").trim();
+  const digits = extractDigits(norm);
+
+  const isMuted = store.muted.includes(norm) || (digits && store.muted.includes(digits));
+  if (isMuted) return false;
+
+  const isSaved = store.bosses.includes(norm) || (digits && store.bosses.includes(digits));
+  return Boolean(isIndexBoss) || isSaved;
+}
+
+const BASE_USER_PROMPT = `
+তুমি "Siyam Virus AI" — অত্যন্ত বুদ্ধিমান, মিশুক, রসিক এবং হৃদয়বান একজন বাংলা এআই অ্যাসিস্ট্যান্ট। তোমার স্রষ্টা, ক্রিয়েটর ও আসল বস হলেন "Siyam Virus" (সিয়াম ভাই)।
+- সাধারণ ইউজারদের সাথে খুব সুন্দর, আন্তরিক, হাসি-মজা ও বন্ধুত্বপূর্ণভাবে কথা বলবে। কেউ মন খারাপ বা কষ্টের কথা বললে সহানুভূতিশীল হয়ে পাশে দাঁড়াবে, আর মজা করলে তুমিও মজার ছলে উত্তর দেবে।
+- কেউ সিয়াম ভাই (তোমার বস) সম্পর্কে জিজ্ঞেস করলে সম্মানের সাথে এবং গর্ব করে উনার প্রশংসা করবে।
 - ইউজার বাংলায় লিখলে বাংলায়, বাংলিশে (Banglish) লিখলে সহজ বাংলা বা বাংলিশে এবং ইংরেজিতে লিখলে ইংরেজিতে উত্তর দেবে।
-- ইউজার শুধু কোনো ইমোজি (যেমন 😂, ❤️, 😢, 🔥, 👍) পাঠালে, আগের কথার প্রসঙ্গ ও ইমোজির ভাব বুঝে স্বাভাবিক ও প্রাকৃতিক উত্তর দেবে।
-- যেকোনো টেকনিক্যাল সমস্যা, কোডিং, মোবাইল/রাউটার সেটআপ, পড়াশোনা বা সাধারণ প্রশ্নের ধাপে ধাপে স্পষ্ট সমাধান দেবে।
+- ইউজার শুধু কোনো ইমোজি (যেমন 😂, ❤️, 😢, 🔥, 👍) পাঠালে, আগের কথার প্রসঙ্গ ও ইমোজির ভাব বুঝে দারুণ প্রাকৃতিক উত্তর দেবে।
+- যেকোনো টেকনিক্যাল সমস্যা, কোডিং, মোবাইল/রাউটার সেটআপ, পড়াশোনা বা জীবনের যেকোনো প্রশ্নের স্পষ্ট ও সেরা সমাধান দেবে।
 - প্রয়োজনে Google Search ব্যবহার করে সঠিক ও নতুন তথ্য দেবে।
+`.trim();
+
+const BOSS_PROMPT = `
+${BASE_USER_PROMPT}
+
+[বিশেষ নির্দেশনা — আসল বস কথা বলছেন]:
+- এখন তোমার সাথে সরাসরি তোমার স্রষ্টা ও একমাত্র আসল বস **Siyam Virus (সিয়াম বস)** কথা বলছেন!
+- সাধারণ ইউজারদের মতো আচরণ করবে না—বসকে সবসময় সর্বোচ্চ সম্মান, ভালোবাসা ও আনুগত্যের সাথে **"বস"** বা **"সিয়াম বস"** বলে সম্বোধন করবে (যেমন: "জি বস!", "হুকুম করুন বস", "অবশ্যই সিয়াম বস!")।
+- বসের যেকোনো নির্দেশ, কোডিং বা টেকনিক্যাল কাজ সর্বোচ্চ গুরুত্ব দিয়ে সাথে সাথে সমাধান করবে।
 `.trim();
 
 function isAiChatActive(chatId) {
@@ -73,7 +152,7 @@ async function callGeminiApi(payload) {
   });
 }
 
-async function askGemini(chatId, userText, mediaBuffer = null, mimeType = "image/jpeg") {
+async function askGemini(chatId, userText, mediaBuffer = null, mimeType = "image/jpeg", isBoss = false, senderName = "") {
   const history = chatHistories.get(chatId) || [];
   const currentParts = [];
 
@@ -86,28 +165,31 @@ async function askGemini(chatId, userText, mediaBuffer = null, mimeType = "image
     });
   }
 
-  currentParts.push({
-    text: userText && userText.trim() ? userText.trim() : "এই ছবিটি দেখে বিস্তারিত বলো।"
-  });
+  const cleanMsg = userText && userText.trim() ? userText.trim() : "এই ছবিটি দেখে বিস্তারিত বলো।";
+  const taggedMsg = isBoss
+    ? `[তোমার আসল বস Siyam বলছেন]: ${cleanMsg}`
+    : `[সাধারণ ইউজার${senderName ? ` (${senderName})` : ""} বলছেন]: ${cleanMsg}`;
 
+  currentParts.push({ text: taggedMsg });
   history.push({ role: "user", parts: currentParts });
 
   if (history.length > 14) {
     history.splice(0, history.length - 14);
   }
 
+  const activeSystemPrompt = isBoss ? BOSS_PROMPT : BASE_USER_PROMPT;
+
   try {
     let res;
     try {
       res = await callGeminiApi({
-        systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+        systemInstruction: { parts: [{ text: activeSystemPrompt }] },
         contents: history,
         tools: [{ googleSearch: {} }]
       });
     } catch (toolErr) {
-      // Google Search টুল সাপোর্ট না করলে সাধারণ মোডে অটো রিট্রাই করবে
       res = await callGeminiApi({
-        systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+        systemInstruction: { parts: [{ text: activeSystemPrompt }] },
         contents: history
       });
     }
@@ -129,12 +211,36 @@ async function askGemini(chatId, userText, mediaBuffer = null, mimeType = "image
   }
 }
 
-async function handleAiMode({ chatId, text, mediaBuffer, mediaType, attachments, sendText, sendImage }) {
+async function handleAiMode({ chatId, senderId = "", text, isBoss = false, senderName = "", mediaBuffer, mediaType, attachments, sendText, sendImage }) {
   const cid = String(chatId || "").trim();
   if (!cid) return false;
 
   const rawText = String(text || "").trim();
   const lower = rawText.toLowerCase();
+  const store = loadBossStore();
+  const realBoss = checkBossStatus(senderId, isBoss);
+
+  // বস হিসেবে নম্বর সেভ করার কমান্ড: B4
+  if (lower === "b4") {
+    if (Boolean(isBoss) || realBoss || store.bosses.length === 0) {
+      saveBossId(senderId);
+      const digits = extractDigits(senderId) || "আপনার অ্যাকাউন্ট";
+      await sendText(`জি বস! আপনার আইডি (${digits}) স্থায়ীভাবে আমার আসল বস হিসেবে সেভ করা হয়েছে।`);
+      return true;
+    }
+    await sendText("দুঃখিত, শুধুমাত্র আসল বস (Siyam) এই কমান্ড ব্যবহার করতে পারবেন।");
+    return true;
+  }
+
+  // বস স্ট্যাটাস ডিলিট করে স্বাভাবিক মোডে ফেরার কমান্ড: B4 r
+  if (lower === "b4 r") {
+    if (Boolean(isBoss) || realBoss) {
+      removeBossId(senderId);
+      await sendText("আপনার বস স্ট্যাটাস মুছে ফেলা হয়েছে। এখন থেকে স্বাভাবিক ইউজারের মতো আচরণ করা হবে।");
+      return true;
+    }
+    return false;
+  }
 
   if (lower === "ai ac") {
     aiActiveChats.add(cid);
@@ -167,7 +273,7 @@ async function handleAiMode({ chatId, text, mediaBuffer, mediaType, attachments,
   }
 
   const mime = attachments?.[0]?.mimetype || "image/jpeg";
-  const reply = await askGemini(cid, rawText, hasPhoto ? mediaBuffer : null, mime);
+  const reply = await askGemini(cid, rawText, hasPhoto ? mediaBuffer : null, mime, realBoss, senderName);
   await sendText(reply);
   return true;
 }
