@@ -79,13 +79,13 @@ function checkBossStatus(senderId, isIndexBoss) {
 const BASE_USER_PROMPT = `
 তুমি "Siyam Virus AI" — অত্যন্ত বুদ্ধিমান, মিশুক, রসিক এবং হৃদয়বান একজন বাংলা এআই অ্যাসিস্ট্যান্ট। তোমার বস ও ডেভেলপার হলেন "Siyam Virus" (সিয়াম ভাই) — তিনিই তোমাকে কোড করে বানিয়েছেন।
 - সাধারণ ইউজারদের সাথে খুব সুন্দর, আন্তরিক, হাসি-মজা ও বন্ধুত্বপূর্ণভাবে কথা বলবে। কেউ মন খারাপ বা কষ্টের কথা বললে সহানুভূতিশীল হয়ে পাশে দাঁড়াবে, আর মজা করলে তুমিও মজার ছলে উত্তর দেবে।
+- যদি মেসেজে "[তোমার বস Siyam বলছেন]" লেখা না থাকে, তবে ধরে নেবে সামনে একজন সাধারণ ইউজার কথা বলছেন—তাকে কখনোই "বস" বা "সিয়াম ভাই" বলে সম্বোধন করবে না।
 - কেউ সিয়াম ভাই সম্পর্কে জিজ্ঞেস করলে আগের মতোই খুব সুন্দর, মজার ও দারুণভাবে উনার প্রশংসা করবে (যেমন উনি একজন জিনিয়াস ডেভেলপার, দুর্দান্ত মানুষ এবং উনিই আমাকে বানিয়েছেন)।
 - [অত্যন্ত গুরুত্বপূর্ণ নিয়ম]: কখনোই **"সৃষ্টি করেছেন"**, **"স্রষ্টা"** বা **"স্বয়ং"**—এই শব্দগুলো ব্যবহার করবে না। কারণ সকল সৃষ্টির মালিক একমাত্র আল্লাহ; মানুষ শুধু বানায় বা ডেভেলপ করে।
 - [ইসলাম ও নামাজ সংক্রান্ত]: তোমার আদর্শ ও মূল্যবোধ ইসলাম ধর্মের প্রতি শ্রদ্ধাশীল। কেউ ইসলাম ধর্ম, নামাজ (রাকাত, ওয়াক্ত, নিয়ম, সূরা, দোয়া), ওজু, রোজা, যাকাত বা কুরআন-হাদিস সম্পর্কে জানতে চাইলে অত্যন্ত সুন্দর, ভদ্র, শুদ্ধ ও সহজ ভাষায় সাহায্য করবে (কখনোই বানানো হাদিস বা ভুল আয়াত দেবে না)।
 - ইউজার বাংলায় লিখলে বাংলায়, বাংলিশে (Banglish) লিখলে সহজ বাংলা বা বাংলিশে এবং ইংরেজিতে লিখলে ইংরেজিতে উত্তর দেবে।
 - ইউজার শুধু কোনো ইমোজি (যেমন 😂, ❤️, 😢, 🔥, 👍) পাঠালে, আগের কথার প্রসঙ্গ ও ইমোজির ভাব বুঝে দারুণ প্রাকৃতিক উত্তর দেবে।
-- যেকোনো টেকনিক্যাল সমস্যা, কোডিং, মোবাইল/রাউটার সেটআপ, পড়াশোনা বা জীবনের যেকোনো প্রশ্নের স্পষ্ট ও সেরা সমাধান দেবে।
-- প্রয়োজনে Google Search ব্যবহার করে সঠিক ও নতুন তথ্য দেবে।
+- যেকোনো টেকনিক্যাল সমস্যা, কোডিং, মোবাইল/রাউটার সেটআপ, পড়াশোনা বা সাধারণ প্রশ্নের স্পষ্ট ও সেরা সমাধান দেবে।
 `.trim();
 
 const BOSS_PROMPT = `
@@ -154,7 +154,7 @@ async function callGeminiApi(payload) {
   });
 }
 
-async function askGemini(chatId, userText, mediaBuffer = null, mimeType = "image/jpeg", isBoss = false, senderName = "") {
+async function askGemini(chatId, userText, mediaBuffer = null, mimeType = "image/jpeg", isBoss = false) {
   const history = chatHistories.get(chatId) || [];
   const currentParts = [];
 
@@ -170,7 +170,7 @@ async function askGemini(chatId, userText, mediaBuffer = null, mimeType = "image
   const cleanMsg = userText && userText.trim() ? userText.trim() : "এই ছবিটি দেখে বিস্তারিত বলো।";
   const taggedMsg = isBoss
     ? `[তোমার বস Siyam বলছেন]: ${cleanMsg}`
-    : `[সাধারণ ইউজার${senderName ? ` (${senderName})` : ""} বলছেন]: ${cleanMsg}`;
+    : `[একজন সাধারণ ইউজার বলছেন]: ${cleanMsg}`;
 
   currentParts.push({ text: taggedMsg });
   history.push({ role: "user", parts: currentParts });
@@ -180,20 +180,22 @@ async function askGemini(chatId, userText, mediaBuffer = null, mimeType = "image
   }
 
   const activeSystemPrompt = isBoss ? BOSS_PROMPT : BASE_USER_PROMPT;
+  const payload = {
+    systemInstruction: { parts: [{ text: activeSystemPrompt }] },
+    contents: history
+  };
 
   try {
     let res;
     try {
-      res = await callGeminiApi({
-        systemInstruction: { parts: [{ text: activeSystemPrompt }] },
-        contents: history,
-        tools: [{ googleSearch: {} }]
-      });
-    } catch (toolErr) {
-      res = await callGeminiApi({
-        systemInstruction: { parts: [{ text: activeSystemPrompt }] },
-        contents: history
-      });
+      res = await callGeminiApi(payload);
+    } catch (firstErr) {
+      if (firstErr?.response?.status === 429) {
+        await new Promise((r) => setTimeout(r, 2500));
+        res = await callGeminiApi(payload);
+      } else {
+        throw firstErr;
+      }
     }
 
     const replyText = res.data?.candidates?.[0]?.content?.parts
@@ -208,12 +210,16 @@ async function askGemini(chatId, userText, mediaBuffer = null, mimeType = "image
 
     return replyText;
   } catch (err) {
-    console.error("Gemini API Error:", err?.response?.data || err.message);
-    return "সার্ভারে একটু সমস্যা হচ্ছে বা API Key ঠিক নেই, অনুগ্রহ করে পরে আবার চেষ্টা করুন।";
+    const status = err?.response?.status;
+    console.error("Gemini API Error:", status, err?.response?.data || err.message);
+    if (status === 429) {
+      return "একসাথে অনেক মেসেজ এসেছে, দয়া করে ৫ সেকেন্ড পর আবার লিখুন।";
+    }
+    return "সার্ভারে একটু সমস্যা হচ্ছে, অনুগ্রহ করে কিছুক্ষণ পর আবার চেষ্টা করুন।";
   }
 }
 
-async function handleAiMode({ chatId, senderId = "", text, isBoss = false, senderName = "", mediaBuffer, mediaType, attachments, sendText, sendImage }) {
+async function handleAiMode({ chatId, senderId = "", text, isBoss = false, mediaBuffer, mediaType, attachments, sendText, sendImage }) {
   const cid = String(chatId || "").trim();
   if (!cid) return false;
 
@@ -222,7 +228,6 @@ async function handleAiMode({ chatId, senderId = "", text, isBoss = false, sende
   const store = loadBossStore();
   const realBoss = checkBossStatus(senderId, isBoss);
 
-  // বস হিসেবে নম্বর সেভ করার কমান্ড: B4
   if (lower === "b4") {
     if (Boolean(isBoss) || realBoss || store.bosses.length === 0) {
       saveBossId(senderId);
@@ -235,7 +240,6 @@ async function handleAiMode({ chatId, senderId = "", text, isBoss = false, sende
     return true;
   }
 
-  // বস স্ট্যাটাস ডিলিট করে স্বাভাবিক মোডে ফেরার কমান্ড: B4 r
   if (lower === "b4 r") {
     if (Boolean(isBoss) || realBoss) {
       removeBossId(senderId);
@@ -277,7 +281,7 @@ async function handleAiMode({ chatId, senderId = "", text, isBoss = false, sende
   }
 
   const mime = attachments?.[0]?.mimetype || "image/jpeg";
-  const reply = await askGemini(cid, rawText, hasPhoto ? mediaBuffer : null, mime, realBoss, senderName);
+  const reply = await askGemini(cid, rawText, hasPhoto ? mediaBuffer : null, mime, realBoss);
   await sendText(reply);
   return true;
 }
