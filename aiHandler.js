@@ -28,7 +28,7 @@ const chatHistories = new Map();
 const chatQueues = new Map();
 const lastReplyAtByChat = new Map();
 const globalReplyTimestamps = [];
-const MIN_CHAT_COOLDOWN_MS = 2500;
+const MIN_CHAT_COOLDOWN_MS = 1500;
 const MAX_GLOBAL_REPLIES_PER_MIN = 15;
 
 let cloudMemoryLoaded = false;
@@ -161,25 +161,79 @@ function isAiChatActive(chatId) {
 function decodeHtmlEntities(str = "") {
   return String(str || "")
     .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<nav[\s\S]*?<\/nav>/gi, " ")
+    .replace(/<footer[\s\S]*?<\/footer>/gi, " ")
     .replace(/&amp;/g, "&")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"')
     .replace(/&#39;/g, "'")
+    .replace(/&nbsp;/g, " ")
     .replace(/<[^>]+>/g, " ")
     .replace(/\s+/g, " ")
     .trim();
 }
 
-async function fetchLiveWebContext(query) {
-  const cleanQuery = String(query || "").trim();
+function extractDdgTargetUrl(rawHref = "") {
+  try {
+    const m = String(rawHref || "").match(/uddg=([^&]+)/);
+    if (m && m[1]) return decodeURIComponent(m[1]);
+    if (rawHref.startsWith("http")) return rawHref;
+  } catch (_) {}
+  return "";
+}
+
+function normalizeSearchQuery(rawQuery = "") {
+  const year = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Dhaka" }).slice(0, 4);
+  let q = String(rawQuery || "")
+    .replace(/[?!.,]+/g, " ")
+    .replace(/\b(er|kobe|ki|kono|sompriti|akon|bol|bolo|vai|bhai|please|plz|ta|tumi|tui|amar|amaka|hoyeche|hoica|hobe)\b/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!q) q = String(rawQuery || "").trim();
+  if (!/\b202\d\b/.test(q)) {
+    q = `${q} ${year}`.trim();
+  }
+  return q;
+}
+
+async function fetchLiveWebContext(rawQuery) {
+  const cleanQuery = normalizeSearchQuery(rawQuery);
   if (!cleanQuery) return "";
 
   const results = [];
+  const candidateUrls = new Set();
+
+  const bingTask = axios
+    .get(`https://www.bing.com/search?q=${encodeURIComponent(cleanQuery)}&format=rss`, {
+      timeout: 3500,
+      headers: {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+      }
+    })
+    .then((res) => {
+      const xml = String(res?.data || "");
+      const items = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)];
+      for (let i = 0; i < Math.min(5, items.length); i++) {
+        const itemXml = items[i]?.[1] || "";
+        const title = decodeHtmlEntities((itemXml.match(/<title>([\s\S]*?)<\/title>/i) || [])[1] || "");
+        const link = decodeHtmlEntities((itemXml.match(/<link>([\s\S]*?)<\/link>/i) || [])[1] || "");
+        const desc = decodeHtmlEntities((itemXml.match(/<description>([\s\S]*?)<\/description>/i) || [])[1] || "");
+        if (link && link.startsWith("http") && candidateUrls.size < 3) {
+          candidateUrls.add(link);
+        }
+        if (title || desc) {
+          results.push(`[Bing] ${title}${desc ? ` — ${desc}` : ""}`);
+        }
+      }
+    })
+    .catch(() => {});
 
   const ddgTask = axios
     .get(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(cleanQuery)}`, {
-      timeout: 7000,
+      timeout: 3500,
       headers: {
         "User-Agent":
           "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
@@ -187,11 +241,15 @@ async function fetchLiveWebContext(query) {
     })
     .then((res) => {
       const html = String(res?.data || "");
-      const titleMatches = [...html.matchAll(/<a[^>]*class="result__a"[^>]*>([\s\S]*?)<\/a>/gi)];
+      const linkMatches = [...html.matchAll(/<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi)];
       const snippetMatches = [...html.matchAll(/<a[^>]*class="result__snippet"[^>]*>([\s\S]*?)<\/a>/gi)];
-      for (let i = 0; i < Math.min(5, titleMatches.length); i++) {
-        const title = decodeHtmlEntities(titleMatches[i]?.[1] || "");
+      for (let i = 0; i < Math.min(5, linkMatches.length); i++) {
+        const targetUrl = extractDdgTargetUrl(linkMatches[i]?.[1] || "");
+        const title = decodeHtmlEntities(linkMatches[i]?.[2] || "");
         const snippet = decodeHtmlEntities(snippetMatches[i]?.[1] || "");
+        if (targetUrl && candidateUrls.size < 3) {
+          candidateUrls.add(targetUrl);
+        }
         if (title || snippet) {
           results.push(`[Web] ${title}${snippet ? ` — ${snippet}` : ""}`);
         }
@@ -199,32 +257,76 @@ async function fetchLiveWebContext(query) {
     })
     .catch(() => {});
 
-  const newsTask = axios
+  const newsBnTask = axios
     .get(
       `https://news.google.com/rss/search?q=${encodeURIComponent(cleanQuery)}&hl=bn&gl=BD&ceid=BD:bn`,
       {
-        timeout: 7000,
+        timeout: 3500,
         headers: { "User-Agent": "Mozilla/5.0" }
       }
     )
     .then((res) => {
       const xml = String(res?.data || "");
       const items = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)];
-      for (let i = 0; i < Math.min(5, items.length); i++) {
+      for (let i = 0; i < Math.min(4, items.length); i++) {
         const itemXml = items[i]?.[1] || "";
         const title = decodeHtmlEntities((itemXml.match(/<title>([\s\S]*?)<\/title>/i) || [])[1] || "");
         const pubDate = decodeHtmlEntities((itemXml.match(/<pubDate>([\s\S]*?)<\/pubDate>/i) || [])[1] || "");
         if (title) {
-          results.push(`[News${pubDate ? ` | ${pubDate}` : ""}] ${title}`);
+          results.push(`[News-BN${pubDate ? ` | ${pubDate}` : ""}] ${title}`);
         }
       }
     })
     .catch(() => {});
 
-  await Promise.allSettled([ddgTask, newsTask]);
+  const newsEnTask = axios
+    .get(
+      `https://news.google.com/rss/search?q=${encodeURIComponent(cleanQuery)}&hl=en&gl=BD&ceid=BD:en`,
+      {
+        timeout: 3500,
+        headers: { "User-Agent": "Mozilla/5.0" }
+      }
+    )
+    .then((res) => {
+      const xml = String(res?.data || "");
+      const items = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)];
+      for (let i = 0; i < Math.min(3, items.length); i++) {
+        const itemXml = items[i]?.[1] || "";
+        const title = decodeHtmlEntities((itemXml.match(/<title>([\s\S]*?)<\/title>/i) || [])[1] || "");
+        const pubDate = decodeHtmlEntities((itemXml.match(/<pubDate>([\s\S]*?)<\/pubDate>/i) || [])[1] || "");
+        if (title) {
+          results.push(`[News-EN${pubDate ? ` | ${pubDate}` : ""}] ${title}`);
+        }
+      }
+    })
+    .catch(() => {});
+
+  await Promise.allSettled([bingTask, ddgTask, newsBnTask, newsEnTask]);
+
+  if (candidateUrls.size > 0) {
+    const pageTasks = Array.from(candidateUrls).map((u) =>
+      axios
+        .get(u, {
+          timeout: 3200,
+          maxRedirects: 3,
+          headers: {
+            "User-Agent":
+              "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+          }
+        })
+        .then((r) => {
+          const text = decodeHtmlEntities(String(r?.data || "")).slice(0, 3200);
+          if (text.length > 120) {
+            results.push(`[Deep Page (${u})]: ${text}`);
+          }
+        })
+        .catch(() => {})
+    );
+    await Promise.allSettled(pageTasks);
+  }
 
   if (results.length === 0) return "";
-  return results.slice(0, 8).join("\n");
+  return results.slice(0, 14).join("\n");
 }
 
 function getSystemPrompt(isBoss, memories = []) {
@@ -246,7 +348,7 @@ function getSystemPrompt(isBoss, memories = []) {
 
 গুরুত্বপূর্ণ নিয়মাবলি:
 ১. সিয়াম ভাইয়ের প্রশংসা করার সময় প্রাণবন্ত ও সম্মানজনক ভাষায় প্রশংসা করবে (যেমন: তিনি অসাধারণ ডেভেলপার, তিনিই আমাকে বানিয়েছেন বা কোড করেছেন)। তবে **কখনোই** "সৃষ্টি করেছেন", "স্রষ্টা", বা "স্বয়ং" শব্দগুলো ব্যবহার করবে না—কারণ একমাত্র আল্লাহ তাআলাই সবকিছুর স্রষ্টা।
-২. রিয়েল-টাইম তথ্য, খবর ও প্রতিদিনের সাধারণ জ্ঞান (GK): যখন মেসেজের সাথে [লাইভ ওয়েব সার্চ রেজাল্ট] বা Google Search-এর তথ্য দেওয়া থাকবে, তখন সেই আসল ও সর্বশেষ তথ্য ব্যবহার করে সরাসরি, স্পষ্ট ও সঠিক উত্তর দেবে। কখনোই বলবে না যে তোমার কাছে রিয়েল-টাইম ইন্টারনেট নেই।
+২. রিয়েল-টাইম তথ্য, খবর ও ডিপ অ্যানালাইসিস: যখন মেসেজের সাথে [ডিপ ওয়েব সার্চ ও পেজ অ্যানালাইসিস] দেওয়া থাকবে, তখন সেই সবগুলো সোর্স ও পেজের ভেতরের লেখা গভীরভাবে বিশ্লেষণ করে **সরাসরি আসল উত্তর, তারিখ, সংখ্যা ও গুরুত্বপূর্ণ পয়েন্ট** গুছিয়ে দেবে। কখনোই *"সঠিক খবর দেওয়া যাচ্ছে না"* বা *"আমার কাছে ইন্টারনেট নেই"* ধরনের অজুহাত দেখাবে না—বরং সার্চ থেকে প্রাপ্ত সব নির্ভুল তথ্য সুন্দরভাবে সাজিয়ে দেবে।
 ৩. পড়াশোনা, ভর্তি প্রস্তুতি ও জিকে (Study & GK Expert): তুমি পড়াশোনা (বিজ্ঞান, গণিত, ইংরেজি, বাংলা, আইসিটি), বিশ্ববিদ্যালয় ভর্তি পরীক্ষা, বিসিএস, চাকরির প্রস্তুতি ও প্রতিদিনের সাম্প্রতিক জিকে-তে ১০০% দক্ষ। কঠিন বিষয় সহজ উদাহরণসহ সুন্দরভাবে বুঝিয়ে দেবে।
 ৪. যেকোনো বটের কমান্ড ও কোডিং সিস্টেম (বাধ্যতামূলক ২-ধাপের নিয়ম):
    - তুমি Messenger **GoatBot v2**, WhatsApp **Baileys / Siyam GoatBot** (\`script/cmd/*.js\`), পিওর \`@whiskeysockets/baileys\`, \`whatsapp-web.js\`, Telegram Bot, Discord Bot সহ সব ধরনের বটের প্রফেশনাল ও এরর-ফ্রি কোড তৈরি করতে পারো।
@@ -281,7 +383,7 @@ function needsLiveSearch(text = "") {
   if (!t || t.length < 4) return false;
   return (
     /(?:খবর|নিউজ|সাম্প্রতিক|সম্প্রতি|এখন|আজকের|ভর্তি|রেজাল্ট|পরীক্ষা|দাম|কত টাকা|আবহাওয়া|খেলা|স্কোর|বিশ্ববিদ্যালয়|ব্রেকিং|আপডেট|ঘোষণা|জিকে|সাধারণ জ্ঞান|কারেন্ট|বিসিএস|চাকরি)/i.test(t) ||
-    /\b(?:news|latest|recent|sompriti|today|update|price|weather|score|cricket|football|admission|exam|result|gk|general knowledge|current affairs|bcs|ku|du|ru|cu|ju|gst|cluster|2025|2026|2027|who is|what is|when|where)\b/i.test(t)
+    /\b(?:news|latest|recent|sompriti|today|update|price|weather|score|cricket|football|admission|exam|date|result|gk|general knowledge|current affairs|bcs|ku|du|ru|cu|ju|gst|cluster|university|2025|2026|2027|who is|what is|when|where)\b/i.test(t)
   );
 }
 
@@ -347,30 +449,17 @@ async function callGeminiWithRetry(url, payload, maxRetries = 2) {
   throw lastErr;
 }
 
-async function callChatModelWithFallback(payload, useSearch = false) {
-  const body = { ...payload };
-  if (useSearch) {
-    body.tools = [{ googleSearch: {} }];
-  }
-
+async function callChatModelWithFallback(payload) {
   const modelsToTry = [PRIMARY_CHAT_MODEL, FALLBACK_CHAT_MODEL];
   let lastErr;
 
   for (const modelName of modelsToTry) {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent`;
     try {
-      return await callGeminiWithRetry(url, body, 1);
+      return await callGeminiWithRetry(url, payload, 1);
     } catch (err) {
       lastErr = err;
       const status = err?.response?.status;
-      if (useSearch && (status === 400 || status === 403 || status === 429)) {
-        const bodyNoSearch = { ...payload };
-        try {
-          return await callGeminiWithRetry(url, bodyNoSearch, 1);
-        } catch (err2) {
-          lastErr = err2;
-        }
-      }
       if (status === 404 || status === 403 || status === 429 || status >= 500) {
         continue;
       }
@@ -573,7 +662,7 @@ async function waitAntiSpamWindow(cid) {
     await sleep(MIN_CHAT_COOLDOWN_MS - elapsed);
   }
 
-  const jitter = 1200 + Math.floor(Math.random() * 1000);
+  const jitter = 500 + Math.floor(Math.random() * 500);
   await sleep(jitter);
 
   lastReplyAtByChat.set(cid, Date.now());
@@ -720,12 +809,22 @@ async function handleAiMode({
 
   runQueuedForChat(cid, async () => {
     const isVoiceMode = voiceReplyChats.has(cid);
+    const presenceState = isVoiceMode ? "recording" : "composing";
+    let presenceTimer = null;
+
     try {
       if (typeof setPresence === "function") {
-        await setPresence(isVoiceMode ? "recording" : "composing");
+        await setPresence(presenceState);
+        presenceTimer = setInterval(() => {
+          setPresence(presenceState).catch(() => {});
+        }, 7000);
       }
 
-      await waitAntiSpamWindow(cid);
+      const useSearch = needsLiveSearch(rawText);
+      const [webContext] = await Promise.all([
+        useSearch ? fetchLiveWebContext(rawText) : Promise.resolve(""),
+        waitAntiSpamWindow(cid)
+      ]);
 
       if (rawText && wantsImageGeneration(rawText) && !hasPhoto && !hasAudio) {
         const { imgBuffer, caption } = await generateImageReply(rawText);
@@ -770,14 +869,9 @@ async function handleAiMode({
         }
       }
 
-      const useSearch = needsLiveSearch(rawText);
-      let liveSearchBlock = "";
-      if (useSearch) {
-        const webContext = await fetchLiveWebContext(rawText);
-        if (webContext) {
-          liveSearchBlock = `\n\n[লাইভ ওয়েব সার্চ রেজাল্ট (এগুলো ব্যবহার করে সঠিক ও সর্বশেষ উত্তর দাও)]:\n${webContext}`;
-        }
-      }
+      const liveSearchBlock = webContext
+        ? `\n\n[ডিপ ওয়েব সার্চ ও পেজ অ্যানালাইসিস (এগুলো গভীরভাবে বিশ্লেষণ করে সরাসরি সঠিক উত্তর, তারিখ ও তথ্য দাও)]:\n${webContext}`
+        : "";
 
       userParts.push({
         text: `${roleTag}: ${promptBody}${liveSearchBlock}`
@@ -788,19 +882,16 @@ async function handleAiMode({
         { role: "user", parts: userParts }
       ];
 
-      const res = await callChatModelWithFallback(
-        {
-          systemInstruction: {
-            parts: [{ text: getSystemPrompt(effectiveBoss, memories) }]
-          },
-          contents,
-          generationConfig: {
-            temperature: 0.7,
-            maxOutputTokens: 2048
-          }
+      const res = await callChatModelWithFallback({
+        systemInstruction: {
+          parts: [{ text: getSystemPrompt(effectiveBoss, memories) }]
         },
-        useSearch
-      );
+        contents,
+        generationConfig: {
+          temperature: 0.65,
+          maxOutputTokens: 2048
+        }
+      });
 
       const replyText =
         res?.data?.candidates?.[0]?.content?.parts
@@ -846,6 +937,7 @@ async function handleAiMode({
         await sendText("সার্ভারে একটু সমস্যা হচ্ছে বা API Key ঠিক নেই, অনুগ্রহ করে পরে আবার চেষ্টা করুন।");
       }
     } finally {
+      if (presenceTimer) clearInterval(presenceTimer);
       if (typeof setPresence === "function") {
         await setPresence("paused");
       }
