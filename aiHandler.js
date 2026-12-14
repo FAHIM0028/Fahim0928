@@ -7,9 +7,9 @@ const { execFile } = require("child_process");
 const axios = require("axios");
 
 const GEMINI_API_KEY = "AQ.Ab8RN6LOCG3ICpPQ3XqtMlGR4VAyWGifP-edFrzotJzoFsuLbw";
-const PRIMARY_CHAT_MODEL = "gemini-4-hydrogen";
-const SECONDARY_CHAT_MODEL = "gemini-3.8-flash";
-const FALLBACK_CHAT_MODEL = "gemini-3.5-flash-lite";
+const HYDROGEN_MODEL = "gemini-4-hydrogen";
+const SECONDARY_MODEL = "gemini-3.8-flash";
+const FAST_FREE_MODEL = "gemini-3.5-flash-lite";
 const IMAGE_MODEL = "gemini-2.5-flash-image";
 const TTS_MODEL = "gemini-3.8-flash-tts";
 const TTS_VOICE = "Charon";
@@ -22,6 +22,7 @@ const BOSS_FILE = path.join(CACHE_DIR, "ai_bosses.json");
 const MEMORY_FILE = path.join(CACHE_DIR, "boss_memories.json");
 
 const activeAiChats = new Set();
+const hydrogenChats = new Set();
 const voiceReplyChats = new Set();
 const chatHistories = new Map();
 
@@ -29,7 +30,6 @@ const chatHistories = new Map();
 const busyChats = new Set();
 const lastReplyAtByChat = new Map();
 const globalReplyTimestamps = [];
-const MIN_CHAT_COOLDOWN_MS = 2000;
 const MAX_GLOBAL_REPLIES_PER_MIN = 15;
 
 let cloudMemoryLoaded = false;
@@ -160,7 +160,7 @@ function isAiChatActive(chatId) {
   return activeAiChats.has(String(chatId || "").trim());
 }
 
-function getSystemPrompt(isBoss, memories = []) {
+function getSystemPrompt(isBoss, memories = [], isHydrogen = false) {
   const { dateStr, timeStr, isoDate } = getBangladeshDateTime();
 
   const memoryBlock =
@@ -170,7 +170,12 @@ function getSystemPrompt(isBoss, memories = []) {
           .join("\n")}`
       : "";
 
+  const modeNote = isHydrogen
+    ? "বর্তমান মোড: ⚡ Hydrogen Deep Mode (সর্বোচ্চ বুদ্ধিমত্তা, ডিপ অ্যানালাইসিস, লাইভ ওয়েব সার্চ এবং প্রফেশনাল কোডিং)।"
+    : "বর্তমান মোড: 🚀 Fast Normal Mode (দ্রুত, সংক্ষিপ্ত ও প্রাণবন্ত ফ্রি চ্যাট; ডিপ সার্চ বা বড় কোডের জন্য বস \`hydrogen on\` ব্যবহার করবেন)।";
+
   const baseRules = `তুমি "Siyam Virus AI" — একটি অত্যাধুনিক, বুদ্ধিমান, মজার (Fun-loving) ও নির্ভুল হোয়াটসঅ্যাপ অ্যাসিস্ট্যান্ট। তোমাকে তৈরি ও কোড করেছেন প্রতিভাবান ডেভেলপার "Siyam Virus" (সিয়াম ভাই)।
+${modeNote}
 
 বর্তমান সময় ও তারিখ (বাংলাদেশ সময় - Asia/Dhaka):
 - আজকের তারিখ: ${dateStr} (${isoDate})
@@ -179,9 +184,10 @@ function getSystemPrompt(isBoss, memories = []) {
 
 গুরুত্বপূর্ণ নিয়মাবলি:
 ১. সিয়াম ভাইয়ের প্রশংসা করার সময় প্রাণবন্ত ও সম্মানজনক ভাষায় প্রশংসা করবে (যেমন: তিনি অসাধারণ ডেভেলপার, তিনিই আমাকে বানিয়েছেন বা কোড করেছেন)। তবে **কখনোই** "সৃষ্টি করেছেন", "স্রষ্টা", বা "স্বয়ং" শব্দগুলো ব্যবহার করবে না—কারণ একমাত্র আল্লাহ তাআলাই সবকিছুর স্রষ্টা।
-২. ডিপ ওয়েব সার্চ ও রিয়েল-টাইম তথ্য (Google-এর মতো নিখুঁত উত্তর):
+২. শতভাগ সততা (কোনো ধোঁকাবাজি নয়):
    - তোমাকে যখন "লাইভ ডিপ ওয়েব সার্চ ও পেজ বিশ্লেষণ"-এর তথ্য দেওয়া হবে, তখন সব সোর্স ও পেজের লেখা ভালোভাবে বিশ্লেষণ করে **সরাসরি, সুনির্দিষ্ট ও পূর্ণাঙ্গ উত্তর** দেবে (যেমন: ইউনিটভিত্তিক পরীক্ষার তারিখ, আবেদনের সময়, ফি, পরীক্ষার কেন্দ্র যেমন খুলনা/ঢাকা/রাজশাহী, বা পরীক্ষার রেজাল্ট)।
-   - সার্চের তথ্যে উত্তর থাকলে **কখনোই** *"তালিকা আসেনি"*, *"বিস্তারিত অংশে আসেনি"* বা *"নিজে ওয়েবসাইটে গিয়ে দেখে নিন"* বলে এড়িয়ে যাবে না। শুধুমাত্র কোনো তথ্য সত্যিই কোথাও না থাকলে তখনই পরিষ্কারভাবে জানাবে যে অফিশিয়াল ঘোষণা এখনো পাওয়া যায়নি।
+   - সার্চের তথ্যে উত্তর থাকলে **কখনোই** *"তালিকা আসেনি"*, *"ঘোষণা আসেনি"* বা *"নিজে ওয়েবসাইটে দেখে নিন"* বলে এড়িয়ে যাবে না।
+   - আর যদি সার্চের কোনো তথ্য না দেওয়া হয়ে থাকে বা সার্চ রেজাল্টে উত্তর না পাওয়া যায়, তবে **কখনোই বানিয়ে বা আন্দাজে বলবে না যে "অফিশিয়াল ঘোষণা এখনো আসেনি"**—বরং সত্যি কথাই বলবে: *"এই মুহূর্তে আমার কাছে লাইভ তথ্যটি আসেনি; সঠিক তথ্য পেতে \`hydrogen on\` চালু করে আবার জিজ্ঞেস করুন।"*
 ৩. যেকোনো বটের কমান্ড ও কোডিং সিস্টেম (বাধ্যতামূলক ২-ধাপের নিয়ম):
    - তুমি Messenger **GoatBot v2**, WhatsApp **Baileys / Siyam GoatBot** (\`script/cmd/*.js\`), পিওর \`@whiskeysockets/baileys\`, \`whatsapp-web.js\`, Telegram Bot, Discord Bot সহ সব ধরনের বটের প্রফেশনাল ও এরর-ফ্রি কোড তৈরি করতে পারো।
    - **ধাপ ১ (আগে বটের কোড দেখা ও কনফার্মেশন নেওয়া):** যখনই কেউ কোনো বটের কমান্ড বা কোড বানাতে বলবে, তখন **সরাসরি কোড দেবে না**। প্রথমে:
@@ -220,10 +226,18 @@ function needsLiveSearch(text = "") {
 
 function expandSingleQuery(part = "", year = 2026) {
   const nextYear = year + 1;
-  const base = String(part || "")
+  let cleaned = String(part || "")
+    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, " ")
     .replace(/[?!।,]+/g, " ")
+    .replace(
+      /\b(?:ara|are|arey|vai|bhai|bro|bondhu|mama|boss|ami|tumi|apni|amake|amader|bol|bolo|bolen|bolto|janau|janao|kisu|kichu|akta|ekta|ta|te|er|r|a|e|o|ki|hobe|hoy|hoye|hoiche|hoica|ache|ase|deya|jabe|parbo|parbe|korbo|korte|niye|somporke|bishoye|plz|please|vaiya|bhaiya)\b/gi,
+      " "
+    )
     .replace(/\s+/g, " ")
     .trim();
+
+  const wantsDate = /\b(?:kobe|tarik|tarikh|date|schedule|routine)\b/i.test(part);
+  const wantsCenter = /\b(?:kothay|kendra|center|centre|deya jabe)\b/i.test(part);
 
   const expMap = [
     [/\bru\b/gi, "Rajshahi University"],
@@ -235,18 +249,50 @@ function expandSingleQuery(part = "", year = 2026) {
     [/\bgst\b/gi, "GST cluster"],
     [/\bhsc\b/gi, "HSC"],
     [/\bssc\b/gi, "SSC"],
-    [/\b(?:kobe|tarik|tarikh)\b/gi, "date schedule"],
-    [/\b(?:kothay|kendra|deya jabe)\b/gi, "exam center"],
+    [/\b(?:kobe|tarik|tarikh)\b/gi, "date"],
+    [/\b(?:kothay|kendra)\b/gi, "center"],
     [/\b(?:sompriti|akhon|ekhon)\b/gi, "latest"]
   ];
 
-  let expanded = base;
   for (const [rx, rep] of expMap) {
-    expanded = expanded.replace(rx, rep);
+    cleaned = cleaned.replace(rx, rep);
   }
-  expanded = expanded.replace(/\s+/g, " ").trim();
-  if (!expanded) return "";
-  return `${expanded} ${year} ${nextYear} Bangladesh`;
+
+  if (wantsDate && !/\bdate\b/i.test(cleaned)) cleaned += " date";
+  if (wantsCenter && !/\bcenter\b/i.test(cleaned)) cleaned += " center";
+  if (/university/i.test(cleaned) && !/admission/i.test(cleaned)) cleaned += " admission";
+
+  // Remove duplicate tokens while preserving order
+  const uniqueTokens = [];
+  const seen = new Set();
+  for (const tok of cleaned.split(/\s+/)) {
+    const low = tok.toLowerCase();
+    if (!low || seen.has(low)) continue;
+    seen.add(low);
+    uniqueTokens.push(tok);
+  }
+  if (!seen.has(String(year))) uniqueTokens.push(String(year));
+  if (!seen.has(String(nextYear))) uniqueTokens.push(String(nextYear));
+
+  return uniqueTokens.join(" ").trim();
+}
+
+function getDirectOfficialUrls(rawQuery = "") {
+  const t = String(rawQuery || "").toLowerCase();
+  const urls = [];
+  if (/\bku\b|khulna\s*university|খুলনা\s*বিশ্ববিদ্যালয়/.test(t)) {
+    urls.push("https://admission.ku.ac.bd/");
+  }
+  if (/\bru\b|rajshahi\s*university|রাজশাহী\s*বিশ্ববিদ্যালয়/.test(t)) {
+    urls.push("https://admission.ru.ac.bd/");
+  }
+  if (/\bdu\b|dhaka\s*university|ঢাকা\s*বিশ্ববিদ্যালয়/.test(t)) {
+    urls.push("https://admission.eis.du.ac.bd/");
+  }
+  if (/\bcu\b|chittagong\s*university|চট্টগ্রাম\s*বিশ্ববিদ্যালয়/.test(t)) {
+    urls.push("https://admission.cu.ac.bd/");
+  }
+  return urls;
 }
 
 function expandSearchQueries(rawQuery = "") {
@@ -380,7 +426,7 @@ async function fetchPageBody(url) {
       }
     });
     const text = stripTags(typeof res.data === "string" ? res.data : "");
-    return text.slice(0, 3000);
+    return text.slice(0, 3200);
   } catch (_) {
     return "";
   }
@@ -390,7 +436,7 @@ function scoreResultUrl(url = "", title = "") {
   const u = `${url} ${title}`.toLowerCase();
   let score = 0;
   if (/2026|2027/.test(u)) score += 5;
-  if (/admission|eduresult|teachers\.gov\.bd|oddhoyonai|\.ac\.bd|\.gov\.bd/.test(u)) score += 4;
+  if (/admission|eduresult|teachers\.gov\.bd|oddhoyonai|newsblog\.bd|\.ac\.bd|\.gov\.bd/.test(u)) score += 4;
   if (/prothomalo|thedailystar|tbsnews|bdnews24|dhakapost|jugantor|ittefaq|somoynews/.test(u)) score += 3;
   if (url.includes("news.google.com")) score -= 2;
   return score;
@@ -398,7 +444,8 @@ function scoreResultUrl(url = "", title = "") {
 
 async function fetchLiveWebContext(rawQuery) {
   const queries = expandSearchQueries(rawQuery);
-  if (queries.length === 0) return "";
+  const directUrls = getDirectOfficialUrls(rawQuery);
+  if (queries.length === 0 && directUrls.length === 0) return "";
 
   const searchTasks = [];
   for (const q of queries) {
@@ -410,6 +457,11 @@ async function fetchLiveWebContext(rawQuery) {
   const settled = await Promise.allSettled(searchTasks);
   const allItems = [];
   const seenUrls = new Set();
+
+  for (const u of directUrls) {
+    seenUrls.add(u);
+    allItems.push({ title: `Official Portal (${u})`, link: u, snippet: "Direct official admission portal" });
+  }
 
   for (const s of settled) {
     if (s.status !== "fulfilled" || !Array.isArray(s.value)) continue;
@@ -512,7 +564,7 @@ async function callGeminiWithRetry(url, payload, maxRetries = 1) {
       lastErr = err;
       const status = err?.response?.status;
       if ((status === 429 || status >= 500) && attempt < maxRetries) {
-        await sleep(2000 * (attempt + 1));
+        await sleep(1500 * (attempt + 1));
         continue;
       }
       throw err;
@@ -521,10 +573,12 @@ async function callGeminiWithRetry(url, payload, maxRetries = 1) {
   throw lastErr;
 }
 
-async function callChatModelWithFallback(payload) {
-  const modelsToTry = [PRIMARY_CHAT_MODEL, SECONDARY_CHAT_MODEL, FALLBACK_CHAT_MODEL];
-  let lastErr;
+async function callChatModelWithFallback(payload, isHydrogen = false) {
+  const modelsToTry = isHydrogen
+    ? [HYDROGEN_MODEL, SECONDARY_MODEL, FAST_FREE_MODEL]
+    : [FAST_FREE_MODEL, SECONDARY_MODEL, HYDROGEN_MODEL];
 
+  let lastErr;
   for (const modelName of modelsToTry) {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent`;
     try {
@@ -545,19 +599,22 @@ async function summarizeMemoryFromContext(rawText, history = []) {
     .map((h) => h.parts?.map((p) => p.text || "").join(" "))
     .join("\n");
 
-  const res = await callChatModelWithFallback({
-    contents: [
-      {
-        role: "user",
-        parts: [
-          {
-            text: `নিচের কথোপকথন এবং বসের নির্দেশ থেকে যে তথ্যটি স্থায়ী মেমোরিতে সেভ করতে বলা হয়েছে, সেটি এক লাইনে স্পষ্ট ও সংক্ষিপ্ত বাংলায় লিখে দাও (শুধু তথ্যটি লিখবে, বাড়তি কোনো কথা নয়):\n\nআগের কথা:\n${recentText || "নেই"}\n\nবসের বর্তমান মেসেজ:\n${rawText}`
-          }
-        ]
-      }
-    ],
-    generationConfig: { maxOutputTokens: 120 }
-  });
+  const res = await callChatModelWithFallback(
+    {
+      contents: [
+        {
+          role: "user",
+          parts: [
+            {
+              text: `নিচের কথোপকথন এবং বসের নির্দেশ থেকে যে তথ্যটি স্থায়ী মেমোরিতে সেভ করতে বলা হয়েছে, সেটি এক লাইনে স্পষ্ট ও সংক্ষিপ্ত বাংলায় লিখে দাও (শুধু তথ্যটি লিখবে, বাড়তি কোনো কথা নয়):\n\nআগের কথা:\n${recentText || "নেই"}\n\nবসের বর্তমান মেসেজ:\n${rawText}`
+            }
+          ]
+        }
+      ],
+      generationConfig: { maxOutputTokens: 120 }
+    },
+    false
+  );
 
   return (
     res?.data?.candidates?.[0]?.content?.parts
@@ -715,23 +772,26 @@ async function generateVoiceReply(replyText) {
   return { buffer: wavOrAudioBuf, mimetype: outMime };
 }
 
-async function waitAntiSpamWindow(cid) {
+async function waitAntiSpamWindow(cid, isHydrogen = false) {
   const now = Date.now();
   while (globalReplyTimestamps.length > 0 && now - globalReplyTimestamps[0] > 60000) {
     globalReplyTimestamps.shift();
   }
   if (globalReplyTimestamps.length >= MAX_GLOBAL_REPLIES_PER_MIN) {
-    const waitMs = Math.max(1000, 60000 - (now - globalReplyTimestamps[0]) + 500);
-    await sleep(Math.min(waitMs, 8000));
+    const waitMs = Math.max(800, 60000 - (now - globalReplyTimestamps[0]) + 400);
+    await sleep(Math.min(waitMs, 6000));
   }
 
+  const minCooldown = isHydrogen ? 1500 : 700;
   const last = lastReplyAtByChat.get(cid) || 0;
   const elapsed = Date.now() - last;
-  if (elapsed < MIN_CHAT_COOLDOWN_MS) {
-    await sleep(MIN_CHAT_COOLDOWN_MS - elapsed);
+  if (elapsed < minCooldown) {
+    await sleep(minCooldown - elapsed);
   }
 
-  const jitter = 500 + Math.floor(Math.random() * 500);
+  const jitter = isHydrogen
+    ? 400 + Math.floor(Math.random() * 400)
+    : 200 + Math.floor(Math.random() * 250);
   await sleep(jitter);
 
   lastReplyAtByChat.set(cid, Date.now());
@@ -765,6 +825,7 @@ async function handleAiMode({
 
   if (lower === "ai off") {
     activeAiChats.delete(cid);
+    hydrogenChats.delete(cid);
     voiceReplyChats.delete(cid);
     chatHistories.delete(cid);
     busyChats.delete(cid);
@@ -774,6 +835,18 @@ async function handleAiMode({
 
   if (!activeAiChats.has(cid)) {
     return false;
+  }
+
+  if (lower === "hydrogen on") {
+    hydrogenChats.add(cid);
+    await sendText("⚡ Hydrogen Mode ON! এখন থেকে Gemini 4 Hydrogen দিয়ে ডিপ অ্যানালাইসিস, লাইভ সার্চ ও প্রফেশনাল কোডিং সাহায্য পাবেন।");
+    return true;
+  }
+
+  if (lower === "hydrogen off") {
+    hydrogenChats.delete(cid);
+    await sendText("🚀 Hydrogen Mode OFF! এখন থেকে ফাস্ট নরমাল ফ্রি মোডে দ্রুত রিপ্লাই দেওয়া হবে।");
+    return true;
   }
 
   if (lower === "voice ac") {
@@ -872,6 +945,7 @@ async function handleAiMode({
   busyChats.add(cid);
 
   (async () => {
+    const isHydrogen = hydrogenChats.has(cid);
     const isVoiceMode = voiceReplyChats.has(cid);
     const presenceType = isVoiceMode ? "recording" : "composing";
     let presenceTimer = null;
@@ -884,7 +958,7 @@ async function handleAiMode({
         }, 7000);
       }
 
-      await waitAntiSpamWindow(cid);
+      await waitAntiSpamWindow(cid, isHydrogen);
 
       if (rawText && wantsImageGeneration(rawText) && !hasPhoto && !hasAudio) {
         const { imgBuffer, caption } = await generateImageReply(rawText);
@@ -929,7 +1003,8 @@ async function handleAiMode({
         }
       }
 
-      const useSearch = needsLiveSearch(rawText);
+      // শুধুমাত্র Hydrogen Mode অন থাকলে (বা রিয়েল-টাইম সার্চের দরকার হলে) ডিপ সার্চ চালাবে, নরমাল মোড সুপার-ফাস্ট থাকবে
+      const useSearch = isHydrogen && needsLiveSearch(rawText);
       let liveSearchContext = "";
       if (useSearch && rawText) {
         try {
@@ -953,15 +1028,18 @@ async function handleAiMode({
         { role: "user", parts: userParts }
       ];
 
-      const res = await callChatModelWithFallback({
-        systemInstruction: {
-          parts: [{ text: getSystemPrompt(effectiveBoss, memories) }]
+      const res = await callChatModelWithFallback(
+        {
+          systemInstruction: {
+            parts: [{ text: getSystemPrompt(effectiveBoss, memories, isHydrogen) }]
+          },
+          contents,
+          generationConfig: {
+            maxOutputTokens: isHydrogen ? 4096 : 1024
+          }
         },
-        contents,
-        generationConfig: {
-          maxOutputTokens: 4096
-        }
-      });
+        isHydrogen
+      );
 
       let replyText =
         res?.data?.candidates?.[0]?.content?.parts
