@@ -716,6 +716,8 @@ function getMessageText(msg) {
     m.extendedTextMessage?.text ||
     m.imageMessage?.caption ||
     m.videoMessage?.caption ||
+    m.documentMessage?.caption ||
+    m.documentWithCaptionMessage?.message?.documentMessage?.caption ||
     m.buttonsResponseMessage?.selectedButtonId ||
     m.listResponseMessage?.singleSelectReply?.selectedRowId ||
     m.templateButtonReplyMessage?.selectedId ||
@@ -743,6 +745,14 @@ async function extractDecryptedAttachments(rawMsg, sock) {
   }
   if (m.stickerMessage) {
     items.push({ type: "sticker", mimetype: m.stickerMessage.mimetype || "image/webp" });
+  }
+  const docMsg = m.documentMessage || m.documentWithCaptionMessage?.message?.documentMessage;
+  if (docMsg) {
+    items.push({
+      type: "document",
+      mimetype: docMsg.mimetype || "application/octet-stream",
+      fileName: docMsg.fileName || "document"
+    });
   }
 
   if (items.length === 0) {
@@ -1668,6 +1678,8 @@ async function startBot() {
             text: body,
             isBoss: role >= 2 || isFromMe,
             senderName: rawMsg.pushName || "",
+            mentionedJids: Object.keys(getMentionsMap(rawMsg)),
+            quotedSenderId: getReplyContext(rawMsg)?.senderID || "",
             mediaBuffer: primaryBuffer,
             mediaType,
             attachments,
