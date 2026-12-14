@@ -12,6 +12,7 @@ const SECONDARY_MODEL = "gemini-3.8-flash";
 const FAST_FREE_MODEL = "gemini-3.5-flash-lite";
 const IMAGE_MODEL = "gemini-2.5-flash-image";
 const TTS_MODEL = "gemini-3.8-flash-tts";
+const TTS_LITE_MODEL = "gemini-3.8-flash-lite-tts";
 const TTS_VOICE = "Charon";
 
 // ঐচ্ছিক: আপনার মূল Gmail এর Google Apps Script Web App URL দিলে মেমোরি সরাসরি Google Drive-এও সেভ থাকবে
@@ -24,6 +25,7 @@ const MEMORY_FILE = path.join(CACHE_DIR, "boss_memories.json");
 const activeAiChats = new Set();
 const hydrogenChats = new Set();
 const voiceReplyChats = new Set();
+const allVoiceReplyChats = new Set();
 const chatHistories = new Map();
 
 // Anti-spam & WhatsApp ban protection state
@@ -713,38 +715,51 @@ async function generateVoiceReply(replyText) {
   const spokenText = cleanTextForSpeech(replyText);
   if (!spokenText) return null;
 
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${TTS_MODEL}:generateContent`;
-  const res = await callGeminiWithRetry(
-    url,
-    {
-      contents: [
-        {
-          role: "user",
-          parts: [
-            {
-              text: spokenText,
-              speechMetadata: {
-                style: "deep, warm, calm, resonant, and natural voice"
-              }
+  const ttsPayload = {
+    contents: [
+      {
+        role: "user",
+        parts: [
+          {
+            text: spokenText,
+            speechMetadata: {
+              style: "deep, warm, calm, resonant, and natural voice"
             }
-          ]
-        }
-      ],
-      generationConfig: {
-        responseModalities: ["AUDIO"],
-        speechConfig: {
-          voiceConfig: {
-            voice: TTS_VOICE
           }
+        ]
+      }
+    ],
+    generationConfig: {
+      responseModalities: ["AUDIO"],
+      speechConfig: {
+        voiceConfig: {
+          voice: TTS_VOICE
         }
       }
-    },
-    2
-  );
+    }
+  };
+
+  let res = null;
+  let lastErr = null;
+  for (const ttsModel of [TTS_MODEL, TTS_LITE_MODEL]) {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${ttsModel}:generateContent`;
+    try {
+      res = await callGeminiWithRetry(url, ttsPayload, 1);
+      if (res?.data?.candidates?.[0]?.content?.parts?.some((p) => p.inlineData?.data)) {
+        break;
+      }
+    } catch (err) {
+      lastErr = err;
+      console.error(`[AI_TTS_ERR:${ttsModel}]`, err?.response?.status || err?.code || "", err?.response?.data || err?.message);
+    }
+  }
 
   const parts = res?.data?.candidates?.[0]?.content?.parts || [];
   const audioPart = parts.find((p) => p.inlineData?.data);
-  if (!audioPart) return null;
+  if (!audioPart) {
+    if (lastErr) throw lastErr;
+    return null;
+  }
 
   const rawBuf = Buffer.from(audioPart.inlineData.data, "base64");
   const mime = String(audioPart.inlineData.mimeType || "").toLowerCase();
@@ -827,6 +842,7 @@ async function handleAiMode({
     activeAiChats.delete(cid);
     hydrogenChats.delete(cid);
     voiceReplyChats.delete(cid);
+    allVoiceReplyChats.delete(cid);
     chatHistories.delete(cid);
     busyChats.delete(cid);
     await sendText("Ai mood off by siyam virus");
@@ -849,15 +865,28 @@ async function handleAiMode({
     return true;
   }
 
-  if (lower === "voice ac") {
+  if (lower === "voice ac" || lower === "voice ac on") {
     voiceReplyChats.add(cid);
-    await sendText("🎙️ Voice mode ON! এখন থেকে বাধ্যতামূলক ডিপ সুন্দর ভয়েসে উত্তর দেওয়া হবে।");
+    await sendText("🎙️ Voice mode ON! এখন থেকে শুধু ভয়েস মেসেজের উত্তর ডিপ সুন্দর ভয়েসে দেওয়া হবে (টেক্সটের উত্তর টেক্সটেই থাকবে)।");
     return true;
   }
 
-  if (lower === "normal ac") {
+  if (lower === "voice ac off" || lower === "normal ac") {
     voiceReplyChats.delete(cid);
-    await sendText("📝 Normal mode ON! এখন থেকে ভয়েস ও টেক্সটের উত্তর টেক্সটে দেওয়া হবে।");
+    allVoiceReplyChats.delete(cid);
+    await sendText("📝 Voice mode OFF! এখন থেকে ভয়েস ও টেক্সট সব মেসেজের উত্তর টেক্সটে দেওয়া হবে।");
+    return true;
+  }
+
+  if (lower === "all ac" || lower === "all ac on") {
+    allVoiceReplyChats.add(cid);
+    await sendText("🎧 All Voice Mode ON! এখন থেকে সব মেসেজের (টেক্সট, ইমোজি, ভয়েস) উত্তর ডিপ সুন্দর ভয়েসে দেওয়া হবে!");
+    return true;
+  }
+
+  if (lower === "all ac off") {
+    allVoiceReplyChats.delete(cid);
+    await sendText("📝 All Voice Mode OFF! এখন থেকে সব মেসেজে আর ভয়েস যাবে না।");
     return true;
   }
 
@@ -947,7 +976,8 @@ async function handleAiMode({
   (async () => {
     const isHydrogen = hydrogenChats.has(cid);
     const isVoiceMode = voiceReplyChats.has(cid);
-    const presenceType = isVoiceMode ? "recording" : "composing";
+    const shouldReplyWithVoice = typeof sendVoice === "function" && (allVoiceReplyChats.has(cid) || (isVoiceMode && hasAudio));
+    const presenceType = shouldReplyWithVoice ? "recording" : "composing";
     let presenceTimer = null;
 
     try {
@@ -1063,7 +1093,7 @@ async function handleAiMode({
 
       chatHistories.set(cid, updatedHistory);
 
-      if (isVoiceMode && typeof sendVoice === "function") {
+      if (shouldReplyWithVoice) {
         try {
           const voiceData = await generateVoiceReply(replyText);
           if (voiceData?.buffer) {
@@ -1073,7 +1103,7 @@ async function handleAiMode({
         } catch (ttsErr) {
           console.error("[AI_TTS_ERR]", ttsErr?.response?.status || "", ttsErr?.response?.data || ttsErr?.message);
         }
-        await sendText(`⚠️ ভয়েস তৈরি করা যায়নি, তাই টেক্সটে দিলাম:\n${replyText}`);
+        await sendText(replyText);
         return;
       }
 
