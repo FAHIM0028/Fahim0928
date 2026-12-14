@@ -1247,6 +1247,7 @@ async function startBot() {
 
     if (connection === "open") {
       siyamInfo("ONLINE", `Connected as ${sock.user?.id || "WhatsApp Bot"}`);
+      sock.sendPresenceUpdate("available").catch(() => {});
       if (!onLoadExecuted) {
         onLoadExecuted = true;
         for (const [cmdName, cmdMod] of commands.entries()) {
@@ -1551,6 +1552,9 @@ async function startBot() {
           trimmedLower === "ai off" ||
           trimmedLower === "b4" ||
           trimmedLower === "b4 r" ||
+          trimmedLower.startsWith("b4 ") ||
+          trimmedLower === "allow" ||
+          trimmedLower === "deny" ||
           isAiChatActive(rawMsg.key?.remoteJid);
         if (
           isFromMe &&
@@ -1680,6 +1684,7 @@ async function startBot() {
             senderName: rawMsg.pushName || "",
             mentionedJids: Object.keys(getMentionsMap(rawMsg)),
             quotedSenderId: getReplyContext(rawMsg)?.senderID || "",
+            quotedText: getReplyContext(rawMsg)?.body || "",
             mediaBuffer: primaryBuffer,
             mediaType,
             attachments,
@@ -1699,7 +1704,33 @@ async function startBot() {
               ),
             setPresence: async (state) => {
               try {
+                if (state !== "paused") {
+                  if (!global.__subscribedPresenceJids) global.__subscribedPresenceJids = new Set();
+                  if (!global.__subscribedPresenceJids.has(remoteJid)) {
+                    global.__subscribedPresenceJids.add(remoteJid);
+                    await sock.presenceSubscribe(remoteJid).catch(() => {});
+                  }
+                }
                 await sock.sendPresenceUpdate(state, remoteJid);
+              } catch (e) {
+                console.error("[PRESENCE_ERR]", e?.message || e);
+              }
+            },
+            sendToAdmin: async (txt) => {
+              try {
+                const cfg = loadAdminConfig();
+                const firstNum = extractDigits((cfg.adminNumbers && cfg.adminNumbers[0]) || "8801940984562");
+                const targetAdminJid = firstNum ? `${firstNum}@s.whatsapp.net` : (global.GoatBot?.botID || "");
+                if (targetAdminJid) {
+                  await api.sendMessage(txt, targetAdminJid);
+                }
+              } catch (e) {
+                console.error("[SEND_ADMIN_ERR]", e?.message || e);
+              }
+            },
+            sendToTarget: async (targetJid, txt) => {
+              try {
+                if (targetJid) await api.sendMessage(txt, targetJid);
               } catch (_) {}
             }
           })
