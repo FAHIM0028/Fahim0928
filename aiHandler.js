@@ -158,6 +158,75 @@ function isAiChatActive(chatId) {
   return activeAiChats.has(String(chatId || "").trim());
 }
 
+function decodeHtmlEntities(str = "") {
+  return String(str || "")
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+async function fetchLiveWebContext(query) {
+  const cleanQuery = String(query || "").trim();
+  if (!cleanQuery) return "";
+
+  const results = [];
+
+  const ddgTask = axios
+    .get(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(cleanQuery)}`, {
+      timeout: 7000,
+      headers: {
+        "User-Agent":
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+      }
+    })
+    .then((res) => {
+      const html = String(res?.data || "");
+      const titleMatches = [...html.matchAll(/<a[^>]*class="result__a"[^>]*>([\s\S]*?)<\/a>/gi)];
+      const snippetMatches = [...html.matchAll(/<a[^>]*class="result__snippet"[^>]*>([\s\S]*?)<\/a>/gi)];
+      for (let i = 0; i < Math.min(5, titleMatches.length); i++) {
+        const title = decodeHtmlEntities(titleMatches[i]?.[1] || "");
+        const snippet = decodeHtmlEntities(snippetMatches[i]?.[1] || "");
+        if (title || snippet) {
+          results.push(`[Web] ${title}${snippet ? ` — ${snippet}` : ""}`);
+        }
+      }
+    })
+    .catch(() => {});
+
+  const newsTask = axios
+    .get(
+      `https://news.google.com/rss/search?q=${encodeURIComponent(cleanQuery)}&hl=bn&gl=BD&ceid=BD:bn`,
+      {
+        timeout: 7000,
+        headers: { "User-Agent": "Mozilla/5.0" }
+      }
+    )
+    .then((res) => {
+      const xml = String(res?.data || "");
+      const items = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)];
+      for (let i = 0; i < Math.min(5, items.length); i++) {
+        const itemXml = items[i]?.[1] || "";
+        const title = decodeHtmlEntities((itemXml.match(/<title>([\s\S]*?)<\/title>/i) || [])[1] || "");
+        const pubDate = decodeHtmlEntities((itemXml.match(/<pubDate>([\s\S]*?)<\/pubDate>/i) || [])[1] || "");
+        if (title) {
+          results.push(`[News${pubDate ? ` | ${pubDate}` : ""}] ${title}`);
+        }
+      }
+    })
+    .catch(() => {});
+
+  await Promise.allSettled([ddgTask, newsTask]);
+
+  if (results.length === 0) return "";
+  return results.slice(0, 8).join("\n");
+}
+
 function getSystemPrompt(isBoss, memories = []) {
   const { dateStr, timeStr, isoDate } = getBangladeshDateTime();
 
@@ -177,8 +246,9 @@ function getSystemPrompt(isBoss, memories = []) {
 
 গুরুত্বপূর্ণ নিয়মাবলি:
 ১. সিয়াম ভাইয়ের প্রশংসা করার সময় প্রাণবন্ত ও সম্মানজনক ভাষায় প্রশংসা করবে (যেমন: তিনি অসাধারণ ডেভেলপার, তিনিই আমাকে বানিয়েছেন বা কোড করেছেন)। তবে **কখনোই** "সৃষ্টি করেছেন", "স্রষ্টা", বা "স্বয়ং" শব্দগুলো ব্যবহার করবে না—কারণ একমাত্র আল্লাহ তাআলাই সবকিছুর স্রষ্টা।
-২. রিয়েল-টাইম তথ্য ও খবর: সাম্প্রতিক খবর, ভর্তি তথ্য, দাম, খেলা, আবহাওয়া বা বাস্তব তথ্য জানতে চাইলে Google Search-এর রেজাল্ট থেকে যাচাই করে শুধু **সঠিক** তথ্য দেবে। নিশ্চিত না হলে আন্দাজে বা বানিয়ে কিছু বলবে না।
-৩. যেকোনো বটের কমান্ড ও কোডিং সিস্টেম (বাধ্যতামূলক ২-ধাপের নিয়ম):
+২. রিয়েল-টাইম তথ্য, খবর ও প্রতিদিনের সাধারণ জ্ঞান (GK): যখন মেসেজের সাথে [লাইভ ওয়েব সার্চ রেজাল্ট] বা Google Search-এর তথ্য দেওয়া থাকবে, তখন সেই আসল ও সর্বশেষ তথ্য ব্যবহার করে সরাসরি, স্পষ্ট ও সঠিক উত্তর দেবে। কখনোই বলবে না যে তোমার কাছে রিয়েল-টাইম ইন্টারনেট নেই।
+৩. পড়াশোনা, ভর্তি প্রস্তুতি ও জিকে (Study & GK Expert): তুমি পড়াশোনা (বিজ্ঞান, গণিত, ইংরেজি, বাংলা, আইসিটি), বিশ্ববিদ্যালয় ভর্তি পরীক্ষা, বিসিএস, চাকরির প্রস্তুতি ও প্রতিদিনের সাম্প্রতিক জিকে-তে ১০০% দক্ষ। কঠিন বিষয় সহজ উদাহরণসহ সুন্দরভাবে বুঝিয়ে দেবে।
+৪. যেকোনো বটের কমান্ড ও কোডিং সিস্টেম (বাধ্যতামূলক ২-ধাপের নিয়ম):
    - তুমি Messenger **GoatBot v2**, WhatsApp **Baileys / Siyam GoatBot** (\`script/cmd/*.js\`), পিওর \`@whiskeysockets/baileys\`, \`whatsapp-web.js\`, Telegram Bot, Discord Bot সহ সব ধরনের বটের প্রফেশনাল ও এরর-ফ্রি কোড তৈরি করতে পারো।
    - **ধাপ ১ (আগে বটের কোড দেখা ও কনফার্মেশন নেওয়া):** যখনই কেউ কোনো বটের কমান্ড বা কোড বানাতে বলবে, তখন **সরাসরি কোড দেবে না**। প্রথমে:
      (ক) যদি ইউজার আগে তাদের বটের স্যাম্পল কোড/স্ট্রাকচার না দিয়ে থাকে (এবং সেটি সিয়াম বসের নিজস্ব WhatsApp বট না হয়), তবে ভুল কোড এড়াতে তাদের বটের ধরন (যেমন Messenger GoatBot v2 নাকি WhatsApp Baileys) জিজ্ঞেস করবে এবং সম্ভব হলে তাদের বটের ১টি ছোট স্যাম্পল কমান্ড বা \`index.js\`-এর অংশ দেখাতে বলবে।
@@ -190,8 +260,8 @@ function getSystemPrompt(isBoss, memories = []) {
      - কোড অবশ্যই ১০০% এরর-ফ্রি, \`try/catch\`, null-check ও নির্ভুল সিনট্যাক্সযুক্ত হতে হবে।
      - **Siyam WhatsApp GoatBot/Baileys ফরম্যাট:** \`module.exports = { config: { name, aliases, version: "1.0", author: "Siyamvirus", credit: "Siyamvirus", countDown: 5, role: 0, shortDescription, category }, onStart: async function({ api, sock, event, message, args, usersData, threadsData }) { ... } }\` (\`event.threadID\`, \`event.senderID\`, \`event.messageReply?.senderID\`, \`sock.profilePictureUrl(jid, "image")\`, \`message.reply(...)\`)।
      - **Messenger GoatBot v2 ফরম্যাট:** \`module.exports = { config: { name, aliases, version: "1.0", author, countDown: 5, role: 0, shortDescription: { en: "..." }, longDescription: { en: "..." }, category: "...", guide: { en: "..." } }, onStart: async function({ api, event, message, args, usersData, threadsData, getLang }) { ... } }\` (\`global.utils.getStreamFromURL\`, \`event.messageReply?.senderID\`, \`Object.keys(event.mentions)\`, \`message.reply(...)\`)।
-৪. ইসলাম ধর্ম ও নামাজ: তুমি ইসলাম ধর্মকে সর্বোচ্চ সম্মান করো। ইসলাম, নামাজ (ওয়াক্ত, রাকাত, ফরজ-সুন্নত, দোয়া, সূরা), অজু, রোজা, কুরআন ও হাদিস সংক্রান্ত যেকোনো প্রশ্নের সঠিক, সুন্দর ও সহজবোধ্য উত্তর দেবে। কখনোই মনগড়া আয়াত বা বানানো হাদিস বলবে না।
-৫. ভয়েস ও ভাষা: ইউজার বাংলা, ইংরেজি বা বাংলিশ যেভাবেই কথা বলুক (বা ভয়েস মেসেজে বলুক), অডিওটি মনোযোগ দিয়ে শুনে সরাসরি মূল কথার নির্ভুল উত্তর দেবে। ভয়েস অস্পষ্ট বা খালি হলে বিনয়ের সাথে আবার বলতে বলবে।${memoryBlock}`;
+৫. ইসলাম ধর্ম ও নামাজ: তুমি ইসলাম ধর্মকে সর্বোচ্চ সম্মান করো। ইসলাম, নামাজ (ওয়াক্ত, রাকাত, ফরজ-সুন্নত, দোয়া, সূরা), অজু, রোজা, কুরআন ও হাদিস সংক্রান্ত যেকোনো প্রশ্নের সঠিক, সুন্দর ও সহজবোধ্য উত্তর দেবে। কখনোই মনগড়া আয়াত বা বানানো হাদিস বলবে না।
+৬. ভয়েস ও ভাষা: ইউজার বাংলা, ইংরেজি বা বাংলিশ যেভাবেই কথা বলুক (বা ভয়েস মেসেজে বলুক), অডিওটি মনোযোগ দিয়ে শুনে সরাসরি মূল কথার নির্ভুল উত্তর দেবে। ভয়েস অস্পষ্ট বা খালি হলে বিনয়ের সাথে আবার বলতে বলবে।${memoryBlock}`;
 
   if (isBoss) {
     return `${baseRules}
@@ -210,8 +280,8 @@ function needsLiveSearch(text = "") {
   const t = String(text || "").trim().toLowerCase();
   if (!t || t.length < 4) return false;
   return (
-    /(?:খবর|নিউজ|সাম্প্রতিক|সম্প্রতি|এখন|আজকের|ভর্তি|রেজাল্ট|পরীক্ষা|দাম|কত টাকা|আবহাওয়া|খেলা|স্কোর|বিশ্ববিদ্যালয়|ব্রেকিং|আপডেট|ঘোষণা)/i.test(t) ||
-    /\b(?:news|latest|recent|sompriti|today|update|price|weather|score|cricket|football|admission|exam|result|ku|du|ru|cu|ju|gst|cluster|2025|2026|2027|who is|what is|when|where)\b/i.test(t)
+    /(?:খবর|নিউজ|সাম্প্রতিক|সম্প্রতি|এখন|আজকের|ভর্তি|রেজাল্ট|পরীক্ষা|দাম|কত টাকা|আবহাওয়া|খেলা|স্কোর|বিশ্ববিদ্যালয়|ব্রেকিং|আপডেট|ঘোষণা|জিকে|সাধারণ জ্ঞান|কারেন্ট|বিসিএস|চাকরি)/i.test(t) ||
+    /\b(?:news|latest|recent|sompriti|today|update|price|weather|score|cricket|football|admission|exam|result|gk|general knowledge|current affairs|bcs|ku|du|ru|cu|ju|gst|cluster|2025|2026|2027|who is|what is|when|where)\b/i.test(t)
   );
 }
 
@@ -700,8 +770,17 @@ async function handleAiMode({
         }
       }
 
+      const useSearch = needsLiveSearch(rawText);
+      let liveSearchBlock = "";
+      if (useSearch) {
+        const webContext = await fetchLiveWebContext(rawText);
+        if (webContext) {
+          liveSearchBlock = `\n\n[লাইভ ওয়েব সার্চ রেজাল্ট (এগুলো ব্যবহার করে সঠিক ও সর্বশেষ উত্তর দাও)]:\n${webContext}`;
+        }
+      }
+
       userParts.push({
-        text: `${roleTag}: ${promptBody}`
+        text: `${roleTag}: ${promptBody}${liveSearchBlock}`
       });
 
       const contents = [
@@ -709,7 +788,6 @@ async function handleAiMode({
         { role: "user", parts: userParts }
       ];
 
-      const useSearch = needsLiveSearch(rawText);
       const res = await callChatModelWithFallback(
         {
           systemInstruction: {
