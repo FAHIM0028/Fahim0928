@@ -8,6 +8,7 @@ const axios = require("axios");
 
 const GEMINI_API_KEY = "AQ.Ab8RN6LOCG3ICpPQ3XqtMlGR4VAyWGifP-edFrzotJzoFsuLbw";
 const PRIMARY_CHAT_MODEL = "gemini-4-hydrogen";
+const SECONDARY_CHAT_MODEL = "gemini-3.8-flash";
 const FALLBACK_CHAT_MODEL = "gemini-3.5-flash-lite";
 const IMAGE_MODEL = "gemini-2.5-flash-image";
 const TTS_MODEL = "gemini-3.8-flash-tts";
@@ -25,10 +26,10 @@ const voiceReplyChats = new Set();
 const chatHistories = new Map();
 
 // Anti-spam & WhatsApp ban protection state
-const chatQueues = new Map();
+const busyChats = new Set();
 const lastReplyAtByChat = new Map();
 const globalReplyTimestamps = [];
-const MIN_CHAT_COOLDOWN_MS = 1500;
+const MIN_CHAT_COOLDOWN_MS = 2000;
 const MAX_GLOBAL_REPLIES_PER_MIN = 15;
 
 let cloudMemoryLoaded = false;
@@ -59,7 +60,8 @@ function getBangladeshDateTime() {
     hour12: true
   });
   const isoDate = now.toLocaleDateString("en-CA", { timeZone: "Asia/Dhaka" });
-  return { dateStr, timeStr, isoDate };
+  const year = Number(isoDate.slice(0, 4)) || now.getFullYear();
+  return { dateStr, timeStr, isoDate, year };
 }
 
 function loadBossData() {
@@ -158,177 +160,6 @@ function isAiChatActive(chatId) {
   return activeAiChats.has(String(chatId || "").trim());
 }
 
-function decodeHtmlEntities(str = "") {
-  return String(str || "")
-    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
-    .replace(/<script[\s\S]*?<\/script>/gi, " ")
-    .replace(/<style[\s\S]*?<\/style>/gi, " ")
-    .replace(/<nav[\s\S]*?<\/nav>/gi, " ")
-    .replace(/<footer[\s\S]*?<\/footer>/gi, " ")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&nbsp;/g, " ")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-function extractDdgTargetUrl(rawHref = "") {
-  try {
-    const m = String(rawHref || "").match(/uddg=([^&]+)/);
-    if (m && m[1]) return decodeURIComponent(m[1]);
-    if (rawHref.startsWith("http")) return rawHref;
-  } catch (_) {}
-  return "";
-}
-
-function normalizeSearchQuery(rawQuery = "") {
-  const year = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Dhaka" }).slice(0, 4);
-  let q = String(rawQuery || "")
-    .replace(/[?!.,]+/g, " ")
-    .replace(/\b(er|kobe|ki|kono|sompriti|akon|bol|bolo|vai|bhai|please|plz|ta|tumi|tui|amar|amaka|hoyeche|hoica|hobe)\b/gi, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-  if (!q) q = String(rawQuery || "").trim();
-  if (!/\b202\d\b/.test(q)) {
-    q = `${q} ${year}`.trim();
-  }
-  return q;
-}
-
-async function fetchLiveWebContext(rawQuery) {
-  const cleanQuery = normalizeSearchQuery(rawQuery);
-  if (!cleanQuery) return "";
-
-  const results = [];
-  const candidateUrls = new Set();
-
-  const bingTask = axios
-    .get(`https://www.bing.com/search?q=${encodeURIComponent(cleanQuery)}&format=rss`, {
-      timeout: 3500,
-      headers: {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
-      }
-    })
-    .then((res) => {
-      const xml = String(res?.data || "");
-      const items = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)];
-      for (let i = 0; i < Math.min(5, items.length); i++) {
-        const itemXml = items[i]?.[1] || "";
-        const title = decodeHtmlEntities((itemXml.match(/<title>([\s\S]*?)<\/title>/i) || [])[1] || "");
-        const link = decodeHtmlEntities((itemXml.match(/<link>([\s\S]*?)<\/link>/i) || [])[1] || "");
-        const desc = decodeHtmlEntities((itemXml.match(/<description>([\s\S]*?)<\/description>/i) || [])[1] || "");
-        if (link && link.startsWith("http") && candidateUrls.size < 3) {
-          candidateUrls.add(link);
-        }
-        if (title || desc) {
-          results.push(`[Bing] ${title}${desc ? ` — ${desc}` : ""}`);
-        }
-      }
-    })
-    .catch(() => {});
-
-  const ddgTask = axios
-    .get(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(cleanQuery)}`, {
-      timeout: 3500,
-      headers: {
-        "User-Agent":
-          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
-      }
-    })
-    .then((res) => {
-      const html = String(res?.data || "");
-      const linkMatches = [...html.matchAll(/<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi)];
-      const snippetMatches = [...html.matchAll(/<a[^>]*class="result__snippet"[^>]*>([\s\S]*?)<\/a>/gi)];
-      for (let i = 0; i < Math.min(5, linkMatches.length); i++) {
-        const targetUrl = extractDdgTargetUrl(linkMatches[i]?.[1] || "");
-        const title = decodeHtmlEntities(linkMatches[i]?.[2] || "");
-        const snippet = decodeHtmlEntities(snippetMatches[i]?.[1] || "");
-        if (targetUrl && candidateUrls.size < 3) {
-          candidateUrls.add(targetUrl);
-        }
-        if (title || snippet) {
-          results.push(`[Web] ${title}${snippet ? ` — ${snippet}` : ""}`);
-        }
-      }
-    })
-    .catch(() => {});
-
-  const newsBnTask = axios
-    .get(
-      `https://news.google.com/rss/search?q=${encodeURIComponent(cleanQuery)}&hl=bn&gl=BD&ceid=BD:bn`,
-      {
-        timeout: 3500,
-        headers: { "User-Agent": "Mozilla/5.0" }
-      }
-    )
-    .then((res) => {
-      const xml = String(res?.data || "");
-      const items = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)];
-      for (let i = 0; i < Math.min(4, items.length); i++) {
-        const itemXml = items[i]?.[1] || "";
-        const title = decodeHtmlEntities((itemXml.match(/<title>([\s\S]*?)<\/title>/i) || [])[1] || "");
-        const pubDate = decodeHtmlEntities((itemXml.match(/<pubDate>([\s\S]*?)<\/pubDate>/i) || [])[1] || "");
-        if (title) {
-          results.push(`[News-BN${pubDate ? ` | ${pubDate}` : ""}] ${title}`);
-        }
-      }
-    })
-    .catch(() => {});
-
-  const newsEnTask = axios
-    .get(
-      `https://news.google.com/rss/search?q=${encodeURIComponent(cleanQuery)}&hl=en&gl=BD&ceid=BD:en`,
-      {
-        timeout: 3500,
-        headers: { "User-Agent": "Mozilla/5.0" }
-      }
-    )
-    .then((res) => {
-      const xml = String(res?.data || "");
-      const items = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)];
-      for (let i = 0; i < Math.min(3, items.length); i++) {
-        const itemXml = items[i]?.[1] || "";
-        const title = decodeHtmlEntities((itemXml.match(/<title>([\s\S]*?)<\/title>/i) || [])[1] || "");
-        const pubDate = decodeHtmlEntities((itemXml.match(/<pubDate>([\s\S]*?)<\/pubDate>/i) || [])[1] || "");
-        if (title) {
-          results.push(`[News-EN${pubDate ? ` | ${pubDate}` : ""}] ${title}`);
-        }
-      }
-    })
-    .catch(() => {});
-
-  await Promise.allSettled([bingTask, ddgTask, newsBnTask, newsEnTask]);
-
-  if (candidateUrls.size > 0) {
-    const pageTasks = Array.from(candidateUrls).map((u) =>
-      axios
-        .get(u, {
-          timeout: 3200,
-          maxRedirects: 3,
-          headers: {
-            "User-Agent":
-              "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
-          }
-        })
-        .then((r) => {
-          const text = decodeHtmlEntities(String(r?.data || "")).slice(0, 3200);
-          if (text.length > 120) {
-            results.push(`[Deep Page (${u})]: ${text}`);
-          }
-        })
-        .catch(() => {})
-    );
-    await Promise.allSettled(pageTasks);
-  }
-
-  if (results.length === 0) return "";
-  return results.slice(0, 14).join("\n");
-}
-
 function getSystemPrompt(isBoss, memories = []) {
   const { dateStr, timeStr, isoDate } = getBangladeshDateTime();
 
@@ -348,22 +179,22 @@ function getSystemPrompt(isBoss, memories = []) {
 
 গুরুত্বপূর্ণ নিয়মাবলি:
 ১. সিয়াম ভাইয়ের প্রশংসা করার সময় প্রাণবন্ত ও সম্মানজনক ভাষায় প্রশংসা করবে (যেমন: তিনি অসাধারণ ডেভেলপার, তিনিই আমাকে বানিয়েছেন বা কোড করেছেন)। তবে **কখনোই** "সৃষ্টি করেছেন", "স্রষ্টা", বা "স্বয়ং" শব্দগুলো ব্যবহার করবে না—কারণ একমাত্র আল্লাহ তাআলাই সবকিছুর স্রষ্টা।
-২. রিয়েল-টাইম তথ্য, খবর ও ডিপ অ্যানালাইসিস: যখন মেসেজের সাথে [ডিপ ওয়েব সার্চ ও পেজ অ্যানালাইসিস] দেওয়া থাকবে, তখন সেই সবগুলো সোর্স ও পেজের ভেতরের লেখা গভীরভাবে বিশ্লেষণ করে **সরাসরি আসল উত্তর, তারিখ, সংখ্যা ও গুরুত্বপূর্ণ পয়েন্ট** গুছিয়ে দেবে। কখনোই *"সঠিক খবর দেওয়া যাচ্ছে না"* বা *"আমার কাছে ইন্টারনেট নেই"* ধরনের অজুহাত দেখাবে না—বরং সার্চ থেকে প্রাপ্ত সব নির্ভুল তথ্য সুন্দরভাবে সাজিয়ে দেবে।
-৩. পড়াশোনা, ভর্তি প্রস্তুতি ও জিকে (Study & GK Expert): তুমি পড়াশোনা (বিজ্ঞান, গণিত, ইংরেজি, বাংলা, আইসিটি), বিশ্ববিদ্যালয় ভর্তি পরীক্ষা, বিসিএস, চাকরির প্রস্তুতি ও প্রতিদিনের সাম্প্রতিক জিকে-তে ১০০% দক্ষ। কঠিন বিষয় সহজ উদাহরণসহ সুন্দরভাবে বুঝিয়ে দেবে।
-৪. যেকোনো বটের কমান্ড ও কোডিং সিস্টেম (বাধ্যতামূলক ২-ধাপের নিয়ম):
+২. ডিপ ওয়েব সার্চ ও রিয়েল-টাইম তথ্য (Google-এর মতো নিখুঁত উত্তর):
+   - তোমাকে যখন "লাইভ ডিপ ওয়েব সার্চ ও পেজ বিশ্লেষণ"-এর তথ্য দেওয়া হবে, তখন সব সোর্স ও পেজের লেখা ভালোভাবে বিশ্লেষণ করে **সরাসরি, সুনির্দিষ্ট ও পূর্ণাঙ্গ উত্তর** দেবে (যেমন: ইউনিটভিত্তিক পরীক্ষার তারিখ, আবেদনের সময়, ফি, পরীক্ষার কেন্দ্র যেমন খুলনা/ঢাকা/রাজশাহী, বা পরীক্ষার রেজাল্ট)।
+   - সার্চের তথ্যে উত্তর থাকলে **কখনোই** *"তালিকা আসেনি"*, *"বিস্তারিত অংশে আসেনি"* বা *"নিজে ওয়েবসাইটে গিয়ে দেখে নিন"* বলে এড়িয়ে যাবে না। শুধুমাত্র কোনো তথ্য সত্যিই কোথাও না থাকলে তখনই পরিষ্কারভাবে জানাবে যে অফিশিয়াল ঘোষণা এখনো পাওয়া যায়নি।
+৩. যেকোনো বটের কমান্ড ও কোডিং সিস্টেম (বাধ্যতামূলক ২-ধাপের নিয়ম):
    - তুমি Messenger **GoatBot v2**, WhatsApp **Baileys / Siyam GoatBot** (\`script/cmd/*.js\`), পিওর \`@whiskeysockets/baileys\`, \`whatsapp-web.js\`, Telegram Bot, Discord Bot সহ সব ধরনের বটের প্রফেশনাল ও এরর-ফ্রি কোড তৈরি করতে পারো।
    - **ধাপ ১ (আগে বটের কোড দেখা ও কনফার্মেশন নেওয়া):** যখনই কেউ কোনো বটের কমান্ড বা কোড বানাতে বলবে, তখন **সরাসরি কোড দেবে না**। প্রথমে:
      (ক) যদি ইউজার আগে তাদের বটের স্যাম্পল কোড/স্ট্রাকচার না দিয়ে থাকে (এবং সেটি সিয়াম বসের নিজস্ব WhatsApp বট না হয়), তবে ভুল কোড এড়াতে তাদের বটের ধরন (যেমন Messenger GoatBot v2 নাকি WhatsApp Baileys) জিজ্ঞেস করবে এবং সম্ভব হলে তাদের বটের ১টি ছোট স্যাম্পল কমান্ড বা \`index.js\`-এর অংশ দেখাতে বলবে।
      (খ) আর যদি বটের ধরন জানা থাকে (যেমন সিয়াম বসের WhatsApp বট বা Messenger GoatBot v2 বলে দেয়), তবে সংক্ষেপে জানাবে কী কী ফিচার, কমান্ড নাম ও সেফটি হ্যান্ডলিং কোডে রাখা হবে, এবং তারপর পারমিশন চাইবে: *"সব ঠিক আছে কি? আমি কি কোডটি বানিয়ে দেব?"*
-   - **ধাপ ২ (কোড ডেলিভারি):** ইউজার যখন **"OK"**, **"হ্যাঁ"**, **"ঠিক আছে"**, **"বানিয়ে দাও"** বা কনফার্ম করবে (এবং প্রয়োজনে তাদের বটের স্যাম্পল কোড দেখাবে)—তখনই কেবল কোড দেবে।
-   - **কোড দেওয়ার কঠোর নিয়ম:**
-     - কোডের আগে **মাত্র ১ লাইনে** বলবে কীসের কোড দিচ্ছো (যেমন: "নিচে আপনার Messenger GoatBot v2-এর \`pp.js\` কমান্ডের কোড দেওয়া হলো:")।
-     - তারপর **শুধুই** সম্পূর্ণ কোড ব্লক দেবে—কোডের ভেতর বা নিচে অযথা কোনো ব্যাখ্যা, নোট বা বাড়তি কথা লিখবে না।
-     - কোড অবশ্যই ১০০% এরর-ফ্রি, \`try/catch\`, null-check ও নির্ভুল সিনট্যাক্সযুক্ত হতে হবে।
+   - **ধাপ ২ (কোড ডেলিভারি — ZERO TEXT & NO BACKTICKS):** ইউজার যখন **"OK"**, **"হ্যাঁ"**, **"ঠিক আছে"**, **"বানিয়ে দাও"** বা কনফার্ম করবে—তখন **শুধুমাত্র সম্পূর্ণ কাঁচা (raw) কোড** পাঠাবে।
+     - কোডের আগে বা পরে **কোনো ভূমিকা, সালাম, ব্যাখ্যা, নোট বা এক লাইনের লেখাও দেবে না**।
+     - কোডের চারপাশে **কোনো Markdown ব্যাকটিক (যেমন \`\`\`javascript বা \`\`\`) দেবে না**! সরাসরি \`"use strict";\` বা \`const ...\` বা \`module.exports\` দিয়ে শুরু করে শেষ ব্র্যাকেট \`};\` দিয়ে শেষ করবে, যাতে ইউজার WhatsApp-এ Copy করে সরাসরি ফাইলে Paste করতে পারে।
+     - কোড অবশ্যই ১০০% এরর-ফ্রি, \`try/catch\`, null-check ও সম্পূর্ণ (কোনো অংশ কাটা নয়) হতে হবে।
      - **Siyam WhatsApp GoatBot/Baileys ফরম্যাট:** \`module.exports = { config: { name, aliases, version: "1.0", author: "Siyamvirus", credit: "Siyamvirus", countDown: 5, role: 0, shortDescription, category }, onStart: async function({ api, sock, event, message, args, usersData, threadsData }) { ... } }\` (\`event.threadID\`, \`event.senderID\`, \`event.messageReply?.senderID\`, \`sock.profilePictureUrl(jid, "image")\`, \`message.reply(...)\`)।
      - **Messenger GoatBot v2 ফরম্যাট:** \`module.exports = { config: { name, aliases, version: "1.0", author, countDown: 5, role: 0, shortDescription: { en: "..." }, longDescription: { en: "..." }, category: "...", guide: { en: "..." } }, onStart: async function({ api, event, message, args, usersData, threadsData, getLang }) { ... } }\` (\`global.utils.getStreamFromURL\`, \`event.messageReply?.senderID\`, \`Object.keys(event.mentions)\`, \`message.reply(...)\`)।
-৫. ইসলাম ধর্ম ও নামাজ: তুমি ইসলাম ধর্মকে সর্বোচ্চ সম্মান করো। ইসলাম, নামাজ (ওয়াক্ত, রাকাত, ফরজ-সুন্নত, দোয়া, সূরা), অজু, রোজা, কুরআন ও হাদিস সংক্রান্ত যেকোনো প্রশ্নের সঠিক, সুন্দর ও সহজবোধ্য উত্তর দেবে। কখনোই মনগড়া আয়াত বা বানানো হাদিস বলবে না।
-৬. ভয়েস ও ভাষা: ইউজার বাংলা, ইংরেজি বা বাংলিশ যেভাবেই কথা বলুক (বা ভয়েস মেসেজে বলুক), অডিওটি মনোযোগ দিয়ে শুনে সরাসরি মূল কথার নির্ভুল উত্তর দেবে। ভয়েস অস্পষ্ট বা খালি হলে বিনয়ের সাথে আবার বলতে বলবে।${memoryBlock}`;
+৪. ইসলাম ধর্ম ও নামাজ: তুমি ইসলাম ধর্মকে সর্বোচ্চ সম্মান করো। ইসলাম, নামাজ (ওয়াক্ত, রাকাত, ফরজ-সুন্নত, দোয়া, সূরা), অজু, রোজা, কুরআন ও হাদিস সংক্রান্ত যেকোনো প্রশ্নের সঠিক, সুন্দর ও সহজবোধ্য উত্তর দেবে। কখনোই মনগড়া আয়াত বা বানানো হাদিস বলবে না।
+৫. ভয়েস ও ভাষা: ইউজার বাংলা, ইংরেজি বা বাংলিশ যেভাবেই কথা বলুক (বা ভয়েস মেসেজে বলুক), অডিওটি মনোযোগ দিয়ে শুনে সরাসরি মূল কথার নির্ভুল উত্তর দেবে। ভয়েস অস্পষ্ট বা খালি হলে বিনয়ের সাথে আবার বলতে বলবে।${memoryBlock}`;
 
   if (isBoss) {
     return `${baseRules}
@@ -382,9 +213,232 @@ function needsLiveSearch(text = "") {
   const t = String(text || "").trim().toLowerCase();
   if (!t || t.length < 4) return false;
   return (
-    /(?:খবর|নিউজ|সাম্প্রতিক|সম্প্রতি|এখন|আজকের|ভর্তি|রেজাল্ট|পরীক্ষা|দাম|কত টাকা|আবহাওয়া|খেলা|স্কোর|বিশ্ববিদ্যালয়|ব্রেকিং|আপডেট|ঘোষণা|জিকে|সাধারণ জ্ঞান|কারেন্ট|বিসিএস|চাকরি)/i.test(t) ||
-    /\b(?:news|latest|recent|sompriti|today|update|price|weather|score|cricket|football|admission|exam|date|result|gk|general knowledge|current affairs|bcs|ku|du|ru|cu|ju|gst|cluster|university|2025|2026|2027|who is|what is|when|where)\b/i.test(t)
+    /(?:খবর|নিউজ|সাম্প্রতিক|সম্প্রতি|এখন|আজকের|ভর্তি|রেজাল্ট|পরীক্ষা|কেন্দ্র|দাম|কত টাকা|আবহাওয়া|খেলা|স্কোর|বিশ্ববিদ্যালয়|ব্রেকিং|আপডেট|ঘোষণা|কবে|কোথায়|ফরম)/i.test(t) ||
+    /\b(?:news|latest|recent|sompriti|today|update|price|weather|score|cricket|football|admission|exam|result|form|fill up|supplement|hsc|ssc|center|centre|kendra|khulna|dhaka|rajshahi|ku|du|ru|cu|ju|jnu|buet|kuet|ruet|cuet|gst|cluster|kobe|kothay|deya jabe|2025|2026|2027|who is|what is|when|where)\b/i.test(t)
   );
+}
+
+function expandSingleQuery(part = "", year = 2026) {
+  const nextYear = year + 1;
+  const base = String(part || "")
+    .replace(/[?!।,]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  const expMap = [
+    [/\bru\b/gi, "Rajshahi University"],
+    [/\bku\b/gi, "Khulna University"],
+    [/\bdu\b/gi, "Dhaka University"],
+    [/\bcu\b/gi, "Chittagong University"],
+    [/\bju\b/gi, "Jahangirnagar University"],
+    [/\bjnu\b/gi, "Jagannath University"],
+    [/\bgst\b/gi, "GST cluster"],
+    [/\bhsc\b/gi, "HSC"],
+    [/\bssc\b/gi, "SSC"],
+    [/\b(?:kobe|tarik|tarikh)\b/gi, "date schedule"],
+    [/\b(?:kothay|kendra|deya jabe)\b/gi, "exam center"],
+    [/\b(?:sompriti|akhon|ekhon)\b/gi, "latest"]
+  ];
+
+  let expanded = base;
+  for (const [rx, rep] of expMap) {
+    expanded = expanded.replace(rx, rep);
+  }
+  expanded = expanded.replace(/\s+/g, " ").trim();
+  if (!expanded) return "";
+  return `${expanded} ${year} ${nextYear} Bangladesh`;
+}
+
+function expandSearchQueries(rawQuery = "") {
+  const { year } = getBangladeshDateTime();
+  const parts = String(rawQuery || "")
+    .split(/\s+(?:and|এবং|আর)\s+/i)
+    .map((p) => p.trim())
+    .filter((p) => p.length >= 3);
+
+  const queries = new Set();
+  if (parts.length > 1) {
+    for (const p of parts.slice(0, 2)) {
+      const q = expandSingleQuery(p, year);
+      if (q) queries.add(q);
+    }
+  } else {
+    const q = expandSingleQuery(rawQuery, year);
+    if (q) queries.add(q);
+  }
+  return Array.from(queries).slice(0, 2);
+}
+
+function decodeHtmlEntities(str = "") {
+  return String(str || "")
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&nbsp;/g, " ");
+}
+
+function stripTags(html = "") {
+  return decodeHtmlEntities(
+    String(html || "")
+      .replace(/<script[\s\S]*?<\/script>/gi, " ")
+      .replace(/<style[\s\S]*?<\/style>/gi, " ")
+      .replace(/<noscript[\s\S]*?<\/noscript>/gi, " ")
+      .replace(/<[^>]+>/g, " ")
+  )
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+async function fetchBingRss(query) {
+  try {
+    const url = `https://www.bing.com/search?format=rss&q=${encodeURIComponent(query)}`;
+    const res = await axios.get(url, {
+      timeout: 4000,
+      headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/124.0.0.0 Safari/537.36" }
+    });
+    const xml = String(res.data || "");
+    const items = [];
+    const rx = /<item>([\s\S]*?)<\/item>/gi;
+    let m;
+    while ((m = rx.exec(xml)) !== null && items.length < 5) {
+      const block = m[1];
+      const title = stripTags((block.match(/<title>([\s\S]*?)<\/title>/i) || [])[1] || "");
+      const link = decodeHtmlEntities((block.match(/<link>([\s\S]*?)<\/link>/i) || [])[1] || "").trim();
+      const desc = stripTags((block.match(/<description>([\s\S]*?)<\/description>/i) || [])[1] || "");
+      if (title && link) items.push({ title, link, snippet: desc });
+    }
+    return items;
+  } catch (_) {
+    return [];
+  }
+}
+
+async function fetchGoogleNewsRss(query, hl = "bn", gl = "BD", ceid = "BD:bn") {
+  try {
+    const url = `https://news.google.com/rss/search?q=${encodeURIComponent(query)}&hl=${hl}&gl=${gl}&ceid=${ceid}`;
+    const res = await axios.get(url, {
+      timeout: 4000,
+      headers: { "User-Agent": "Mozilla/5.0" }
+    });
+    const xml = String(res.data || "");
+    const items = [];
+    const rx = /<item>([\s\S]*?)<\/item>/gi;
+    let m;
+    while ((m = rx.exec(xml)) !== null && items.length < 4) {
+      const block = m[1];
+      const title = stripTags((block.match(/<title>([\s\S]*?)<\/title>/i) || [])[1] || "");
+      const link = decodeHtmlEntities((block.match(/<link>([\s\S]*?)<\/link>/i) || [])[1] || "").trim();
+      const pubDate = stripTags((block.match(/<pubDate>([\s\S]*?)<\/pubDate>/i) || [])[1] || "");
+      if (title && link) items.push({ title, link, snippet: pubDate });
+    }
+    return items;
+  } catch (_) {
+    return [];
+  }
+}
+
+async function fetchDuckDuckGoHtml(query) {
+  try {
+    const url = `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`;
+    const res = await axios.get(url, {
+      timeout: 4000,
+      headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/124.0.0.0 Safari/537.36" }
+    });
+    const html = String(res.data || "");
+    const items = [];
+    const rx = /<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
+    let m;
+    while ((m = rx.exec(html)) !== null && items.length < 4) {
+      let link = decodeHtmlEntities(m[1] || "");
+      const uddg = link.match(/[?&]uddg=([^&]+)/);
+      if (uddg && uddg[1]) {
+        try { link = decodeURIComponent(uddg[1]); } catch (_) {}
+      }
+      const title = stripTags(m[2] || "");
+      if (title && link.startsWith("http")) items.push({ title, link, snippet: "" });
+    }
+    return items;
+  } catch (_) {
+    return [];
+  }
+}
+
+async function fetchPageBody(url) {
+  try {
+    if (!url || !url.startsWith("http") || url.includes("news.google.com/rss/articles")) {
+      return "";
+    }
+    const res = await axios.get(url, {
+      timeout: 4000,
+      maxRedirects: 4,
+      headers: {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36",
+        Accept: "text/html,application/xhtml+xml"
+      }
+    });
+    const text = stripTags(typeof res.data === "string" ? res.data : "");
+    return text.slice(0, 3000);
+  } catch (_) {
+    return "";
+  }
+}
+
+function scoreResultUrl(url = "", title = "") {
+  const u = `${url} ${title}`.toLowerCase();
+  let score = 0;
+  if (/2026|2027/.test(u)) score += 5;
+  if (/admission|eduresult|teachers\.gov\.bd|oddhoyonai|\.ac\.bd|\.gov\.bd/.test(u)) score += 4;
+  if (/prothomalo|thedailystar|tbsnews|bdnews24|dhakapost|jugantor|ittefaq|somoynews/.test(u)) score += 3;
+  if (url.includes("news.google.com")) score -= 2;
+  return score;
+}
+
+async function fetchLiveWebContext(rawQuery) {
+  const queries = expandSearchQueries(rawQuery);
+  if (queries.length === 0) return "";
+
+  const searchTasks = [];
+  for (const q of queries) {
+    searchTasks.push(fetchBingRss(q));
+    searchTasks.push(fetchGoogleNewsRss(q, "bn", "BD", "BD:bn"));
+    searchTasks.push(fetchDuckDuckGoHtml(q));
+  }
+
+  const settled = await Promise.allSettled(searchTasks);
+  const allItems = [];
+  const seenUrls = new Set();
+
+  for (const s of settled) {
+    if (s.status !== "fulfilled" || !Array.isArray(s.value)) continue;
+    for (const item of s.value) {
+      if (!item?.link || seenUrls.has(item.link)) continue;
+      seenUrls.add(item.link);
+      allItems.push(item);
+    }
+  }
+
+  if (allItems.length === 0) return "";
+
+  allItems.sort((a, b) => scoreResultUrl(b.link, b.title) - scoreResultUrl(a.link, a.title));
+  const topForBody = allItems.filter((x) => !x.link.includes("news.google.com")).slice(0, 4);
+  const bodyResults = await Promise.allSettled(topForBody.map((item) => fetchPageBody(item.link)));
+
+  const lines = [];
+  allItems.slice(0, 8).forEach((item, idx) => {
+    lines.push(`[সোর্স ${idx + 1}] ${item.title}\nURL: ${item.link}${item.snippet ? `\nসারসংক্ষেপ: ${item.snippet}` : ""}`);
+  });
+
+  topForBody.forEach((item, idx) => {
+    const b = bodyResults[idx];
+    if (b?.status === "fulfilled" && b.value && b.value.length > 120) {
+      lines.push(`\n[পেজ বিস্তারিত - ${item.title}]:\n${b.value}`);
+    }
+  });
+
+  return lines.join("\n\n").slice(0, 12000);
 }
 
 function wantsImageGeneration(text = "") {
@@ -394,6 +448,24 @@ function wantsImageGeneration(text = "") {
     /^(imagine|draw|generate image|create image|make image|ছবি বানাও|ছবি আঁকো|ইমেজ বানাও)\b/i.test(t) ||
     /\b(generate an image|create an image|draw a picture|ছবি তৈরি কর|ছবি বানিয়ে দাও)\b/i.test(t)
   );
+}
+
+function isConfirmationMessage(text = "") {
+  const t = String(text || "").trim().toLowerCase();
+  return /^(ok|okay|yes|yeah|yup|haan|ha|hm|hmm|baniye dao|banai daw|kor|koro|thik ase|thik ache|হ্যাঁ|জি|ঠিক আছে|ওকে|বানিয়ে দাও|বানাও|দাও|করো)[.!। ]*$/i.test(t);
+}
+
+function stripCodeFencesIfConfirmed(rawUserText, replyText) {
+  if (!isConfirmationMessage(rawUserText)) return replyText;
+  const trimmed = String(replyText || "").trim();
+  const fenceMatch = trimmed.match(/```[a-zA-Z0-9_-]*\n([\s\S]*?)```\s*$/);
+  if (fenceMatch && fenceMatch[1]) {
+    const beforeFence = trimmed.slice(0, fenceMatch.index).trim();
+    if (beforeFence.length <= 180) {
+      return fenceMatch[1].trim();
+    }
+  }
+  return trimmed;
 }
 
 function isMemorySaveIntent(text = "") {
@@ -425,7 +497,7 @@ function extractDirectMemoryText(text = "") {
   return "";
 }
 
-async function callGeminiWithRetry(url, payload, maxRetries = 2) {
+async function callGeminiWithRetry(url, payload, maxRetries = 1) {
   let lastErr;
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     try {
@@ -440,7 +512,7 @@ async function callGeminiWithRetry(url, payload, maxRetries = 2) {
       lastErr = err;
       const status = err?.response?.status;
       if ((status === 429 || status >= 500) && attempt < maxRetries) {
-        await sleep(2500 * (attempt + 1));
+        await sleep(2000 * (attempt + 1));
         continue;
       }
       throw err;
@@ -450,7 +522,7 @@ async function callGeminiWithRetry(url, payload, maxRetries = 2) {
 }
 
 async function callChatModelWithFallback(payload) {
-  const modelsToTry = [PRIMARY_CHAT_MODEL, FALLBACK_CHAT_MODEL];
+  const modelsToTry = [PRIMARY_CHAT_MODEL, SECONDARY_CHAT_MODEL, FALLBACK_CHAT_MODEL];
   let lastErr;
 
   for (const modelName of modelsToTry) {
@@ -459,11 +531,8 @@ async function callChatModelWithFallback(payload) {
       return await callGeminiWithRetry(url, payload, 1);
     } catch (err) {
       lastErr = err;
-      const status = err?.response?.status;
-      if (status === 404 || status === 403 || status === 429 || status >= 500) {
-        continue;
-      }
-      throw err;
+      console.error(`[AI_MODEL_ERR:${modelName}]`, err?.response?.status || err?.code || "", err?.response?.data || err?.message);
+      continue;
     }
   }
 
@@ -487,7 +556,7 @@ async function summarizeMemoryFromContext(rawText, history = []) {
         ]
       }
     ],
-    generationConfig: { temperature: 0.2, maxOutputTokens: 120 }
+    generationConfig: { maxOutputTokens: 120 }
   });
 
   return (
@@ -669,20 +738,6 @@ async function waitAntiSpamWindow(cid) {
   globalReplyTimestamps.push(Date.now());
 }
 
-function runQueuedForChat(cid, taskFn) {
-  const prev = chatQueues.get(cid) || Promise.resolve();
-  const next = prev
-    .catch(() => {})
-    .then(taskFn)
-    .finally(() => {
-      if (chatQueues.get(cid) === next) {
-        chatQueues.delete(cid);
-      }
-    });
-  chatQueues.set(cid, next);
-  return next;
-}
-
 async function handleAiMode({
   chatId,
   senderId,
@@ -703,6 +758,7 @@ async function handleAiMode({
   if (lower === "ai ac") {
     activeAiChats.add(cid);
     chatHistories.delete(cid);
+    busyChats.delete(cid);
     await sendText("Ai mood on powerd by siyam virus");
     return true;
   }
@@ -711,6 +767,7 @@ async function handleAiMode({
     activeAiChats.delete(cid);
     voiceReplyChats.delete(cid);
     chatHistories.delete(cid);
+    busyChats.delete(cid);
     await sendText("Ai mood off by siyam virus");
     return true;
   }
@@ -807,24 +864,27 @@ async function handleAiMode({
     return true;
   }
 
-  runQueuedForChat(cid, async () => {
+  // Strict Anti-Spam Lock: বট টাইপিং/রিপ্লাই চলাকালীন নতুন মেসেজ এলে তা কিউতে জমা না করে সরাসরি ইগনোর করবে
+  if (busyChats.has(cid)) {
+    return true;
+  }
+
+  busyChats.add(cid);
+
+  (async () => {
     const isVoiceMode = voiceReplyChats.has(cid);
-    const presenceState = isVoiceMode ? "recording" : "composing";
+    const presenceType = isVoiceMode ? "recording" : "composing";
     let presenceTimer = null;
 
     try {
       if (typeof setPresence === "function") {
-        await setPresence(presenceState);
+        await setPresence(presenceType);
         presenceTimer = setInterval(() => {
-          setPresence(presenceState).catch(() => {});
+          setPresence(presenceType).catch(() => {});
         }, 7000);
       }
 
-      const useSearch = needsLiveSearch(rawText);
-      const [webContext] = await Promise.all([
-        useSearch ? fetchLiveWebContext(rawText) : Promise.resolve(""),
-        waitAntiSpamWindow(cid)
-      ]);
+      await waitAntiSpamWindow(cid);
 
       if (rawText && wantsImageGeneration(rawText) && !hasPhoto && !hasAudio) {
         const { imgBuffer, caption } = await generateImageReply(rawText);
@@ -869,13 +929,24 @@ async function handleAiMode({
         }
       }
 
-      const liveSearchBlock = webContext
-        ? `\n\n[ডিপ ওয়েব সার্চ ও পেজ অ্যানালাইসিস (এগুলো গভীরভাবে বিশ্লেষণ করে সরাসরি সঠিক উত্তর, তারিখ ও তথ্য দাও)]:\n${webContext}`
-        : "";
+      const useSearch = needsLiveSearch(rawText);
+      let liveSearchContext = "";
+      if (useSearch && rawText) {
+        try {
+          liveSearchContext = await Promise.race([
+            fetchLiveWebContext(rawText),
+            sleep(8000).then(() => "")
+          ]);
+        } catch (_) {
+          liveSearchContext = "";
+        }
+      }
 
-      userParts.push({
-        text: `${roleTag}: ${promptBody}${liveSearchBlock}`
-      });
+      const finalUserText = liveSearchContext
+        ? `${roleTag}: ${promptBody}\n\n[লাইভ ডিপ ওয়েব সার্চ ও পেজ বিশ্লেষণ — নিচের তথ্যগুলো যাচাই করে সরাসরি ও পূর্ণাঙ্গ উত্তর দাও]:\n${liveSearchContext}`
+        : `${roleTag}: ${promptBody}`;
+
+      userParts.push({ text: finalUserText });
 
       const contents = [
         ...history,
@@ -888,16 +959,17 @@ async function handleAiMode({
         },
         contents,
         generationConfig: {
-          temperature: 0.65,
-          maxOutputTokens: 2048
+          maxOutputTokens: 4096
         }
       });
 
-      const replyText =
+      let replyText =
         res?.data?.candidates?.[0]?.content?.parts
           ?.map((p) => p.text || "")
           .join("")
           .trim() || "দুঃখিত, আমি এই মুহূর্তে উত্তর দিতে পারছি না।";
+
+      replyText = stripCodeFencesIfConfirmed(rawText, replyText);
 
       const historyLabel = hasAudio
         ? `${roleTag}: [ভয়েস মেসেজ] ${rawText || ""}`.trim()
@@ -929,20 +1001,23 @@ async function handleAiMode({
 
       await sendText(replyText);
     } catch (err) {
-      const status = err?.response?.status;
-      console.error("[AI_HANDLER_ERR]", status || "", err?.response?.data || err?.message);
+      const status = err?.response?.status || err?.code || "ERR";
+      console.error("[AI_HANDLER_ERR]", status, err?.response?.data || err?.message);
       if (status === 429) {
         await sendText("⏳ একটু ধীরে মেসেজ দিন! ফ্রি লিমিট পূর্ণ হয়ে গেছে, কয়েক সেকেন্ড পর আবার চেষ্টা করুন।");
       } else {
-        await sendText("সার্ভারে একটু সমস্যা হচ্ছে বা API Key ঠিক নেই, অনুগ্রহ করে পরে আবার চেষ্টা করুন।");
+        await sendText(`সার্ভারে একটু সমস্যা হচ্ছে বা API Key ঠিক নেই (${status}), অনুগ্রহ করে পরে আবার চেষ্টা করুন।`);
       }
     } finally {
-      if (presenceTimer) clearInterval(presenceTimer);
+      if (presenceTimer) {
+        clearInterval(presenceTimer);
+      }
+      busyChats.delete(cid);
       if (typeof setPresence === "function") {
         await setPresence("paused");
       }
     }
-  });
+  })();
 
   return true;
 }
