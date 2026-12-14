@@ -74,6 +74,33 @@ const TTS_MODEL = "gemini-3.8-flash-tts";
 const TTS_LITE_MODEL = "gemini-3.8-flash-lite-tts";
 const TTS_VOICE = "Charon";
 
+const FEMALE_VOICE_LIST = [
+  { name: "Leda", label: "Leda (একদম কিউট, ইয়াং ও মিষ্টি মেয়ে কণ্ঠ)", style: "sweet, cute, youthful, natural, warm, and realistic female voice" },
+  { name: "Aoede", label: "Aoede (রিল্যাক্সড, একদম আসল মানুষের মতো ন্যাচারাল)", style: "breezy, natural, warm, expressive, and realistic female voice" },
+  { name: "Zephyr", label: "Zephyr (প্রাণবন্ত, মিষ্টি ও ক্লিয়ার মেয়ে কণ্ঠ)", style: "bright, sweet, cheerful, natural, and realistic female voice" },
+  { name: "Callirrhoe", label: "Callirrhoe (খুব ফ্রেন্ডলি ও হাসিখুশি টোন)", style: "friendly, easy-going, sweet, and realistic female voice" },
+  { name: "Achernar", label: "Achernar (নরম, আদুরে ও কোমল মেয়ে কণ্ঠ)", style: "soft, gentle, warm, cute, and realistic female voice" },
+  { name: "Despina", label: "Despina (স্মুথ ও মিষ্টি, শুনতে খুব আরামদায়ক)", style: "smooth, gentle, sweet, and realistic female voice" },
+  { name: "Sulafat", label: "Sulafat (উষ্ণ, আন্তরিক ও আপনজনের মতো কণ্ঠ)", style: "warm, caring, approachable, and realistic female voice" },
+  { name: "Kore", label: "Kore (স্পষ্ট, প্রফেশনাল ও স্মার্ট মেয়ে কণ্ঠ)", style: "clear, confident, warm, and realistic female voice" }
+];
+
+const MALE_VOICE_LIST = [
+  { name: "Charon", label: "Charon (আপনার ফেভারিট ডিপ ও প্রফেশনাল কণ্ঠ)", style: "deep, warm, calm, resonant, and natural male voice" },
+  { name: "Puck", label: "Puck (মিষ্টি, কিউট ও প্রাণবন্ত ছেলে কণ্ঠ)", style: "cute, upbeat, friendly, lively, and natural male voice" },
+  { name: "Enceladus", label: "Enceladus (নরম, গভীর ও রোমান্টিক টোন)", style: "deep, soft, breathy, warm, and natural male voice" },
+  { name: "Algieba", label: "Algieba (স্মুথ ও ভরাট ডিপ ছেলে কণ্ঠ)", style: "deep, smooth, rich, and natural male voice" },
+  { name: "Achird", label: "Achird (খুব ফ্রেন্ডলি ও মিষ্টি ছেলে কণ্ঠ)", style: "friendly, kind, cute, warm, and natural male voice" },
+  { name: "Fenrir", label: "Fenrir (পাওয়ারফুল, এনার্জেটিক ও ডিপ কণ্ঠ)", style: "deep, energetic, expressive, and natural male voice" },
+  { name: "Orus", label: "Orus (গম্ভীর, স্থির ও বসের মতো ডিপ কণ্ঠ)", style: "deep, firm, calm, authoritative, and natural male voice" },
+  { name: "Zubenelgenubi", label: "Zubenelgenubi (একদম চিল ও ন্যাচারাল ছেলে কণ্ঠ)", style: "casual, relaxed, friendly, and natural male voice" }
+];
+
+function findVoiceInfo(voiceName) {
+  const all = [...FEMALE_VOICE_LIST, ...MALE_VOICE_LIST];
+  return all.find((v) => v.name.toLowerCase() === String(voiceName || "").toLowerCase()) || MALE_VOICE_LIST[0];
+}
+
 // ঐচ্ছিক: আপনার মূল Gmail এর Google Apps Script Web App URL দিলে মেমোরি সরাসরি Google Drive-এও সেভ থাকবে
 const MEMORY_CLOUD_URL = "";
 
@@ -88,6 +115,9 @@ const voiceReplyChats = new Set();
 const allVoiceReplyChats = new Set();
 const permissionOnlyChats = new Set();
 const allowedChatUsers = new Map();
+const chatVoiceByChat = new Map();
+const lastVoiceMenuByChat = new Map();
+const pendingVoicePreviewByChat = new Map();
 const userCooldownMap = new Map();
 
 function loadAiState() {
@@ -106,6 +136,11 @@ function loadAiState() {
           }
         }
       }
+      if (s.chatVoices && typeof s.chatVoices === "object") {
+        for (const [chatKey, vName] of Object.entries(s.chatVoices)) {
+          if (vName) chatVoiceByChat.set(chatKey, String(vName));
+        }
+      }
     }
   } catch (_) {}
 }
@@ -117,6 +152,10 @@ function saveAiState() {
     for (const [chatKey, setVal] of allowedChatUsers.entries()) {
       allowedUsersObj[chatKey] = Array.from(setVal);
     }
+    const chatVoicesObj = {};
+    for (const [chatKey, vName] of chatVoiceByChat.entries()) {
+      chatVoicesObj[chatKey] = vName;
+    }
     fs.writeJsonSync(
       STATE_FILE,
       {
@@ -125,7 +164,8 @@ function saveAiState() {
         voice: Array.from(voiceReplyChats),
         allVoice: Array.from(allVoiceReplyChats),
         permOnly: Array.from(permissionOnlyChats),
-        allowedUsers: allowedUsersObj
+        allowedUsers: allowedUsersObj,
+        chatVoices: chatVoicesObj
       },
       { spaces: 2 }
     );
@@ -180,11 +220,13 @@ function loadBossData() {
       const data = fs.readJsonSync(BOSS_FILE, { throws: false }) || {};
       return {
         bosses: Array.isArray(data.bosses) ? data.bosses : [],
-        muted: Array.isArray(data.muted) ? data.muted : []
+        muted: Array.isArray(data.muted) ? data.muted : [],
+        bossNames: data.bossNames && typeof data.bossNames === "object" ? data.bossNames : {},
+        pending: Array.isArray(data.pending) ? data.pending : []
       };
     }
   } catch (_) {}
-  return { bosses: [], muted: [] };
+  return { bosses: [], muted: [], bossNames: {}, pending: [] };
 }
 
 function saveBossData(data) {
@@ -194,22 +236,44 @@ function saveBossData(data) {
   } catch (_) {}
 }
 
+function getUniqueBossList() {
+  const data = loadBossData();
+  const seen = new Set();
+  const list = [];
+  for (const raw of data.bosses) {
+    const key = extractDigits(raw) || raw;
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    list.push({
+      key,
+      raw,
+      name: data.bossNames?.[key] || data.bossNames?.[raw] || ""
+    });
+  }
+  return list;
+}
+
 function isUserBoss(senderId, defaultIsBoss) {
+  if (defaultIsBoss) return true;
   const digits = extractDigits(senderId);
   const data = loadBossData();
   if (digits && data.muted.includes(digits)) return false;
   if (senderId && data.muted.includes(senderId)) return false;
   if (digits && data.bosses.includes(digits)) return true;
   if (senderId && data.bosses.includes(senderId)) return true;
-  return Boolean(defaultIsBoss);
+  return false;
 }
 
-function registerBoss(senderId) {
+function registerBoss(senderId, name = "") {
   const digits = extractDigits(senderId);
   const data = loadBossData();
   data.muted = data.muted.filter((x) => x !== digits && x !== senderId);
   if (digits && !data.bosses.includes(digits)) data.bosses.push(digits);
   if (senderId && !data.bosses.includes(senderId)) data.bosses.push(senderId);
+  if (name) {
+    if (digits) data.bossNames[digits] = name;
+    if (senderId) data.bossNames[senderId] = name;
+  }
   saveBossData(data);
 }
 
@@ -220,6 +284,24 @@ function removeBoss(senderId) {
   if (digits && !data.muted.includes(digits)) data.muted.push(digits);
   if (senderId && !data.muted.includes(senderId)) data.muted.push(senderId);
   saveBossData(data);
+}
+
+function addPendingBossRequest({ senderId, chatId, name = "" }) {
+  const digits = extractDigits(senderId) || senderId;
+  const data = loadBossData();
+  const existing = data.pending.find((p) => p.digits === digits || p.senderId === senderId);
+  if (existing) return existing;
+  const req = {
+    id: data.pending.length ? Math.max(...data.pending.map((p) => Number(p.id) || 0)) + 1 : 1,
+    senderId,
+    digits,
+    name: name || "Unknown",
+    chatId,
+    time: Date.now()
+  };
+  data.pending.push(req);
+  saveBossData(data);
+  return req;
 }
 
 function loadBossMemories() {
@@ -1046,9 +1128,10 @@ async function generateFreeUnlimitedVoice(spokenText) {
   return { buffer: mergedMp3, mimetype: "audio/mpeg" };
 }
 
-async function generateVoiceReply(replyText) {
+async function generateVoiceReply(replyText, selectedVoiceName = TTS_VOICE) {
   const spokenText = cleanTextForSpeech(replyText);
   if (!spokenText) return null;
+  const vInfo = findVoiceInfo(selectedVoiceName);
 
   const tts38Payload = {
     contents: [
@@ -1058,7 +1141,7 @@ async function generateVoiceReply(replyText) {
           {
             text: spokenText,
             speechMetadata: {
-              style: "deep, warm, calm, resonant, and natural voice"
+              style: vInfo.style
             }
           }
         ]
@@ -1068,7 +1151,7 @@ async function generateVoiceReply(replyText) {
       responseModalities: ["AUDIO"],
       speechConfig: {
         voiceConfig: {
-          voice: TTS_VOICE
+          voice: vInfo.name
         }
       }
     }
@@ -1086,7 +1169,7 @@ async function generateVoiceReply(replyText) {
       speechConfig: {
         voiceConfig: {
           prebuiltVoiceConfig: {
-            voiceName: TTS_VOICE
+            voiceName: vInfo.name
           }
         }
       }
@@ -1194,33 +1277,132 @@ async function handleAiMode({
   isBoss: defaultIsBoss,
   mentionedJids = [],
   quotedSenderId = "",
+  quotedText = "",
   mediaBuffer,
   mediaType,
   attachments,
+  senderName = "",
   sendText,
   sendImage,
   sendVoice,
-  setPresence
+  setPresence,
+  sendToAdmin,
+  sendToTarget
 }) {
   const cid = String(chatId || "").trim();
   const rawText = String(text || "").trim();
   const lower = rawText.toLowerCase();
 
-  if (lower === "b4") {
-    registerBoss(senderId);
-    chatHistories.delete(cid);
-    await sendText("✅ আপনি এখন থেকে অফিশিয়ালি আমার বস (Fahim) হিসেবে সেভ হয়েছেন! হুকুম করুন বস 😎");
-    return true;
-  }
-
-  if (lower === "b4 r") {
-    removeBoss(senderId);
-    chatHistories.delete(cid);
-    await sendText("✅ আপনার বস স্ট্যাটাস মুছে ফেলা হয়েছে। এখন থেকে স্বাভাবিক ইউজারের মতো আচরণ করা হবে।");
-    return true;
-  }
-
   const effectiveBoss = isUserBoss(senderId, defaultIsBoss);
+
+  // b4 List (Admin/Boss only - works in any chat/inbox even if AI is OFF)
+  if (effectiveBoss && (lower === "b4 list" || lower === "boss list")) {
+    const bosses = getUniqueBossList();
+    const pData = loadBossData().pending;
+    let msg = bosses.length
+      ? `👑 *বর্তমান b4 বস লিস্ট (${bosses.length} জন):*\n` +
+        bosses.map((b, i) => `${i + 1}. ${b.name ? b.name + " — " : ""}@${b.key}`).join("\n") +
+        "\n\nগোপনে রিমুভ করতে লিখুন: *b4 r <নম্বর>* (যেমন: b4 r 1)"
+      : "👑 কোনো আলাদা b4 বস সেভ করা নেই।";
+    if (pData.length) {
+      msg += `\n\n⏳ *পেন্ডিং রিকোয়েস্ট (${pData.length}টি):*\n` +
+        pData.map((r) => `#${r.id}. ${r.name} (@${r.digits}) — \`b4 allow ${r.id}\` / \`b4 deny ${r.id}\``).join("\n");
+    }
+    await sendText(msg);
+    return true;
+  }
+
+  // Secret Boss Remove (from any chat/inbox)
+  if (/^b4\s+r(?:\s+(.+))?$/i.test(lower)) {
+    const arg = (lower.match(/^b4\s+r(?:\s+(.+))?$/i)?.[1] || "").trim();
+    if (!arg) {
+      removeBoss(senderId);
+      chatHistories.delete(cid);
+      await sendText("✅ আপনার বস স্ট্যাটাস মুছে ফেলা হয়েছে। এখন থেকে স্বাভাবিক ইউজারের মতো আচরণ করা হবে।");
+      return true;
+    }
+    if (!effectiveBoss) return true;
+    let targetRaw = "";
+    if (/^\d{1,2}$/.test(arg)) {
+      const bosses = getUniqueBossList();
+      const idx = Number(arg) - 1;
+      if (idx >= 0 && idx < bosses.length) {
+        targetRaw = bosses[idx].raw;
+      }
+    } else if (mentionedJids.length > 0) {
+      targetRaw = mentionedJids[0];
+    } else {
+      targetRaw = extractDigits(arg);
+    }
+    if (!targetRaw) {
+      await sendText("❌ সঠিক নম্বর বা @মেনশন দিন। তালিকা দেখতে লিখুন: *b4 list*");
+      return true;
+    }
+    removeBoss(targetRaw);
+    await sendText(`🔒 গোপনে রিমুভ করা হয়েছে: @${extractDigits(targetRaw) || targetRaw}\n(ওর কাছে কোনো নোটিফিকেশন যায়নি। আবার b4 দিলে আপনার ইনবক্সে Allow/Deny রিকোয়েস্ট আসবে।)`);
+    return true;
+  }
+
+  // Allow / Deny Boss Requests (Main Bot Admin / Boss)
+  const allowDenyMatch = lower.match(/^(?:b4\s+)?(allow|deny)(?:\s+#?(\d+))?$/i);
+  if (effectiveBoss && allowDenyMatch) {
+    const action = allowDenyMatch[1].toLowerCase();
+    const reqNum = allowDenyMatch[2] ? Number(allowDenyMatch[2]) : null;
+    const qLower = String(quotedText || "").toLowerCase();
+    const data = loadBossData();
+    let targetReq = null;
+    if (reqNum) {
+      targetReq = data.pending.find((r) => Number(r.id) === reqNum);
+    } else if (qLower.includes("b4") && qLower.includes("রিকোয়েস্ট")) {
+      const idM = qLower.match(/#(\d+)/);
+      if (idM) targetReq = data.pending.find((r) => Number(r.id) === Number(idM[1]));
+    } else if (data.pending.length === 1 && allowDenyMatch[0].toLowerCase().startsWith("b4 ")) {
+      targetReq = data.pending[0];
+    }
+    if (targetReq) {
+      data.pending = data.pending.filter((r) => Number(r.id) !== Number(targetReq.id));
+      saveBossData(data);
+      if (action === "allow") {
+        registerBoss(targetReq.senderId, targetReq.name);
+        await sendText(`✅ *Allow করা হয়েছে!* ${targetReq.name} (@${targetReq.digits}) এখন থেকে বটের বস।`);
+        if (typeof sendToTarget === "function" && targetReq.chatId) {
+          await sendToTarget(targetReq.chatId, `✅ বট এডমিন আপনার *b4* রিকোয়েস্ট Allow করেছেন! এখন থেকে আপনি বস হিসেবে সব কমান্ড চালাতে পারবেন।`);
+        }
+      } else {
+        removeBoss(targetReq.senderId);
+        await sendText(`❌ *Deny করা হয়েছে!* ${targetReq.name} (@${targetReq.digits})-কে বস করা হয়নি।`);
+        if (typeof sendToTarget === "function" && targetReq.chatId) {
+          await sendToTarget(targetReq.chatId, `❌ বট এডমিন আপনার *b4* রিকোয়েস্ট Deny করেছেন।`);
+        }
+      }
+      return true;
+    }
+  }
+
+  // Requesting b4: Main Bot Admin gets it immediately; anyone else sends Allow/Deny request to Admin inbox
+  if (lower === "b4") {
+    if (defaultIsBoss) {
+      registerBoss(senderId, senderName);
+      chatHistories.delete(cid);
+      await sendText("✅ আপনি এখন থেকে অফিশিয়ালি আমার বস (Fahim) হিসেবে সেভ হয়েছেন! হুকুম করুন বস 😎");
+      return true;
+    }
+    const data = loadBossData();
+    const digits = extractDigits(senderId);
+    const alreadyBoss = (digits && data.bosses.includes(digits)) || data.bosses.includes(senderId);
+    if (alreadyBoss && !(digits && data.muted.includes(digits)) && !data.muted.includes(senderId)) {
+      await sendText("✅ আপনি ইতিমধ্যেই বট বস হিসেবে সেভ আছেন!");
+      return true;
+    }
+    const req = addPendingBossRequest({ senderId, chatId: cid, name: senderName });
+    await sendText("⏳ আপনার *b4* (বস) হওয়ার অনুরোধ মূল বট এডমিনের ইনবক্সে পাঠানো হয়েছে। এডমিন Allow করলে আপনি বস হতে পারবেন।");
+    if (typeof sendToAdmin === "function") {
+      await sendToAdmin(
+        `🔔 *নতুন b4 বস রিকোয়েস্ট (#${req.id})*\n\n👤 নাম: ${req.name}\n📱 আইডি: @${req.digits}\n💬 চ্যাট: ${cid}\n\n✅ Allow করতে লিখুন: *b4 allow ${req.id}* (অথবা এই মেসেজে রিপ্লাই দিয়ে *allow*)\n❌ Deny করতে লিখুন: *b4 deny ${req.id}* (অথবা রিপ্লাই দিয়ে *deny*)`
+      );
+    }
+    return true;
+  }
 
   if (effectiveBoss && lower === "ai ac") {
     activeAiChats.add(cid);
@@ -1291,6 +1473,101 @@ async function handleAiMode({
     saveAiState();
     await sendText("📝 All Voice Mode OFF! এখন থেকে সব মেসেজে আর ভয়েস যাবে না।");
     return true;
+  }
+
+  // Interactive Female & Male Voice Selector: Preview 10s Sample -> Confirm with 'select' (Admin/Boss only)
+  const sendVoiceSamplePreview = async (chosen, genderLabel) => {
+    pendingVoicePreviewByChat.set(cid, chosen);
+    const isFem = FEMALE_VOICE_LIST.some((v) => v.name === chosen.name);
+    const sampleText = isFem
+      ? `আসসালামু আলাইকুম ফাহিম বস! কেমন আছেন আপনি? আমি ${chosen.name}, আপনার নতুন কিউট মেয়ে ভয়েস স্যাম্পল নিয়ে এসে গেছি। আমার এই কণ্ঠটা যদি আপনার পছন্দ হয়, তাহলে নিচে শুধু select লিখে পাঠিয়ে দিন, আর অন্য ভয়েস শুনতে চাইলে আরেকটা নম্বর রিপ্লাই দিন।`
+      : `আসসালামু আলাইকুম ফাহিম বস! কেমন আছেন আপনি? আমি ${chosen.name}, আপনার নতুন ছেলে ভয়েস স্যাম্পল নিয়ে এসে গেছি। আমার এই কণ্ঠটা যদি আপনার পছন্দ হয়, তাহলে নিচে শুধু select লিখে পাঠিয়ে দিন, আর অন্য ভয়েস শুনতে চাইলে আরেকটা নম্বর রিপ্লাই দিন।`;
+    try {
+      if (typeof setPresence === "function") await setPresence("recording");
+      const vData = await generateVoiceReply(sampleText, chosen.name);
+      if (vData?.buffer && typeof sendVoice === "function") {
+        await sendVoice(vData.buffer, vData.mimetype);
+        await sendText(`🎧 *${genderLabel} স্যাম্পল:* ${chosen.label}\n\n✅ এটি ফাইনাল সেট করতে লিখুন: *select*\n🔄 অন্য ভয়েস শুনতে চাইলে লিস্টে আরেকটি নম্বর রিপ্লাই দিন (select না করলে আগের ভয়েসই থাকবে)।`);
+        return;
+      }
+    } catch (e) {
+      console.error("[AI_VOICE_PREVIEW_ERR]", e?.message || e);
+    } finally {
+      if (typeof setPresence === "function") await setPresence("paused").catch(() => {});
+    }
+    await sendText(`⚠️ স্যাম্পল ভয়েস পাঠানো যায়নি, তবে এটি সেট করতে চাইলে *select* লিখুন: ${chosen.label}`);
+  };
+
+  if (effectiveBoss && (lower === "select" || lower === "ok select") && pendingVoicePreviewByChat.has(cid)) {
+    const chosen = pendingVoicePreviewByChat.get(cid);
+    pendingVoicePreviewByChat.delete(cid);
+    chatVoiceByChat.set(cid, chosen.name);
+    saveAiState();
+    await sendText(`✅ *ফাইনাল সেভ হয়েছে!* এখন থেকে এই চ্যাটের সব ভয়েস *${chosen.label}* কণ্ঠে যাবে।`);
+    return true;
+  }
+
+  const femaleMatch = lower.match(/^(?:female\s*voice|girl\s*voice|মেয়ে\s*ভয়েস|female\s*list)(?:\s+(\d+))?$/i);
+  if (effectiveBoss && femaleMatch) {
+    const activeV = chatVoiceByChat.get(cid) || TTS_VOICE;
+    if (femaleMatch[1]) {
+      const idx = Number(femaleMatch[1]) - 1;
+      if (idx >= 0 && idx < FEMALE_VOICE_LIST.length) {
+        await sendVoiceSamplePreview(FEMALE_VOICE_LIST[idx], "মেয়ে ভয়েস");
+        return true;
+      }
+      await sendText(`❌ ১ থেকে ${FEMALE_VOICE_LIST.length}-এর মধ্যে নম্বর দিন।`);
+      return true;
+    }
+    lastVoiceMenuByChat.set(cid, "female");
+    const lines = FEMALE_VOICE_LIST.map((v, i) => `${i + 1}. *${v.name}* ${v.name === activeV ? "✅" : ""} — ${v.label.replace(v.name + " ", "")}`);
+    await sendText(
+      `🌸 *সেরা কিউট ও ন্যাচারাল মেয়ে ভয়েস লিস্ট:*\n\n${lines.join("\n")}\n\n👉 যেকোনো ভয়েস শুনতে ও সেট করতে এই মেসেজে *রিপ্লাই দিয়ে নম্বর লিখুন* (যেমন: \`1\`) অথবা লিখুন \`female voice 1\``
+    );
+    return true;
+  }
+
+  const maleMatch = lower.match(/^(?:male\s*voice|boy\s*voice|ছেলে\s*ভয়েস|male\s*list)(?:\s+(\d+))?$/i);
+  if (effectiveBoss && maleMatch) {
+    const activeV = chatVoiceByChat.get(cid) || TTS_VOICE;
+    if (maleMatch[1]) {
+      const idx = Number(maleMatch[1]) - 1;
+      if (idx >= 0 && idx < MALE_VOICE_LIST.length) {
+        await sendVoiceSamplePreview(MALE_VOICE_LIST[idx], "ছেলে ভয়েস");
+        return true;
+      }
+      await sendText(`❌ ১ থেকে ${MALE_VOICE_LIST.length}-এর মধ্যে নম্বর দিন।`);
+      return true;
+    }
+    lastVoiceMenuByChat.set(cid, "male");
+    const lines = MALE_VOICE_LIST.map((v, i) => `${i + 1}. *${v.name}* ${v.name === activeV ? "✅" : ""} — ${v.label.replace(v.name + " ", "")}`);
+    await sendText(
+      `🔥 *সেরা ডিপ ও কিউট ছেলে ভয়েস লিস্ট:*\n\n${lines.join("\n")}\n\n👉 যেকোনো ভয়েস শুনতে ও সেট করতে এই মেসেজে *রিপ্লাই দিয়ে নম্বর লিখুন* (যেমন: \`1\`) অথবা লিখুন \`male voice 1\``
+    );
+    return true;
+  }
+
+  const numReplyMatch = lower.match(/^(\d{1,2})$/);
+  if (effectiveBoss && numReplyMatch) {
+    const qLower = String(quotedText || "").toLowerCase();
+    let menuType = null;
+    if (qLower.includes("মেয়ে ভয়েস লিস্ট") || qLower.includes("leda")) {
+      menuType = "female";
+    } else if (qLower.includes("ছেলে ভয়েস লিস্ট") || qLower.includes("charon")) {
+      menuType = "male";
+    } else if (!qLower && lastVoiceMenuByChat.has(cid)) {
+      menuType = lastVoiceMenuByChat.get(cid);
+    }
+    if (menuType === "female" || menuType === "male") {
+      const list = menuType === "female" ? FEMALE_VOICE_LIST : MALE_VOICE_LIST;
+      const idx = Number(numReplyMatch[1]) - 1;
+      if (idx >= 0 && idx < list.length) {
+        await sendVoiceSamplePreview(list[idx], menuType === "female" ? "মেয়ে ভয়েস" : "ছেলে ভয়েস");
+        return true;
+      }
+      await sendText(`❌ ১ থেকে ${list.length}-এর মধ্যে একটি নম্বর রিপ্লাই দিন।`);
+      return true;
+    }
   }
 
   // Group Permission & Anti-Spam System (Admin/Boss only)
@@ -1515,7 +1792,7 @@ async function handleAiMode({
         await setPresence(presenceType);
         presenceTimer = setInterval(() => {
           setPresence(presenceType).catch(() => {});
-        }, 7000);
+        }, 4500);
       }
 
       await waitAntiSpamWindow(cid, isHydrogen);
@@ -1735,7 +2012,7 @@ async function handleAiMode({
 
       if (shouldReplyWithVoice) {
         try {
-          const voiceData = await generateVoiceReply(replyText);
+          const voiceData = await generateVoiceReply(replyText, chatVoiceByChat.get(cid) || TTS_VOICE);
           if (voiceData?.buffer) {
             await sendVoice(voiceData.buffer, voiceData.mimetype);
             return;
