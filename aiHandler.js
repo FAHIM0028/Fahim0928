@@ -63,6 +63,8 @@ function addGeminiApiKey(newKey) {
 function clearGeminiApiKeys() {
   try { if (fs.existsSync(KEY_FILE)) fs.unlinkSync(KEY_FILE); } catch (_) {}
   try { if (fs.existsSync(KEYS_JSON_FILE)) fs.unlinkSync(KEYS_JSON_FILE); } catch (_) {}
+  if (global.__ttsCooldownMap) global.__ttsCooldownMap.clear();
+  if (global.__chatCooldownMap) global.__chatCooldownMap.clear();
 }
 const HYDROGEN_MODEL = "gemini-4-hydrogen";
 const SECONDARY_MODEL = "gemini-3.8-flash";
@@ -84,6 +86,9 @@ const activeAiChats = new Set();
 const hydrogenChats = new Set();
 const voiceReplyChats = new Set();
 const allVoiceReplyChats = new Set();
+const permissionOnlyChats = new Set();
+const allowedChatUsers = new Map();
+const userCooldownMap = new Map();
 
 function loadAiState() {
   try {
@@ -93,6 +98,14 @@ function loadAiState() {
       (Array.isArray(s.hydrogen) ? s.hydrogen : []).forEach((id) => hydrogenChats.add(id));
       (Array.isArray(s.voice) ? s.voice : []).forEach((id) => voiceReplyChats.add(id));
       (Array.isArray(s.allVoice) ? s.allVoice : []).forEach((id) => allVoiceReplyChats.add(id));
+      (Array.isArray(s.permOnly) ? s.permOnly : []).forEach((id) => permissionOnlyChats.add(id));
+      if (s.allowedUsers && typeof s.allowedUsers === "object") {
+        for (const [chatKey, arr] of Object.entries(s.allowedUsers)) {
+          if (Array.isArray(arr)) {
+            allowedChatUsers.set(chatKey, new Set(arr.map((x) => String(x))));
+          }
+        }
+      }
     }
   } catch (_) {}
 }
@@ -100,19 +113,26 @@ function loadAiState() {
 function saveAiState() {
   try {
     fs.ensureDirSync(CACHE_DIR);
-loadAiState();
+    const allowedUsersObj = {};
+    for (const [chatKey, setVal] of allowedChatUsers.entries()) {
+      allowedUsersObj[chatKey] = Array.from(setVal);
+    }
     fs.writeJsonSync(
       STATE_FILE,
       {
         active: Array.from(activeAiChats),
         hydrogen: Array.from(hydrogenChats),
         voice: Array.from(voiceReplyChats),
-        allVoice: Array.from(allVoiceReplyChats)
+        allVoice: Array.from(allVoiceReplyChats),
+        permOnly: Array.from(permissionOnlyChats),
+        allowedUsers: allowedUsersObj
       },
       { spaces: 2 }
     );
   } catch (_) {}
 }
+
+loadAiState();
 const chatHistories = new Map();
 const lastPhotoByChat = new Map();
 
@@ -689,16 +709,27 @@ async function callChatModelWithFallback(payload, isHydrogen = false) {
     : [FAST_FREE_MODEL, SECONDARY_MODEL, HYDROGEN_MODEL];
   const keys = getGeminiApiKeys();
   if (keys.length === 0) keys.push("");
+  if (!global.__chatCooldownMap) global.__chatCooldownMap = new Map();
+  const now = Date.now();
+  const retries = keys.length > 1 ? 0 : 1;
 
   let lastErr;
   for (const key of keys) {
     for (const modelName of modelsToTry) {
+      const coolKey = `${key}::${modelName}`;
+      if ((global.__chatCooldownMap.get(coolKey) || 0) > now) continue;
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent`;
       try {
-        return await callGeminiWithRetry(url, payload, 1, key);
+        return await callGeminiWithRetry(url, payload, retries, key);
       } catch (err) {
         lastErr = err;
-        console.error(`[AI_MODEL_ERR:${modelName}]`, err?.response?.status || err?.code || "", err?.response?.data || err?.message);
+        const st = err?.response?.status;
+        if (st === 429) {
+          global.__chatCooldownMap.set(coolKey, now + 5 * 60 * 1000);
+        } else if (st === 401 || st === 403) {
+          global.__chatCooldownMap.set(coolKey, now + 24 * 60 * 60 * 1000);
+        }
+        console.error(`[AI_MODEL_ERR:${modelName}]`, st || err?.code || "", err?.response?.data || err?.message);
         continue;
       }
     }
@@ -825,19 +856,29 @@ async function generateImageReply(promptText, mediaBuf = null, mimeType = "image
   }
   inputParts.push({ text: promptText });
 
+  const keys = getGeminiApiKeys();
+  if (keys.length === 0) keys.push("");
+  if (!global.__imageCooldownMap) global.__imageCooldownMap = new Map();
+  const imgNow = Date.now();
+  const imgRetries = keys.length > 1 ? 0 : 1;
+
   let lastErr = null;
   let lastCaption = "";
-  for (const imgModel of IMAGE_MODELS) {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${imgModel}:generateContent`;
-    try {
-      const res = await callGeminiWithRetry(
-        url,
-        {
-          contents: [{ parts: inputParts }],
-          generationConfig: { responseModalities: ["TEXT", "IMAGE"] }
-        },
-        1
-      );
+  for (const key of keys) {
+    for (const imgModel of IMAGE_MODELS) {
+      const coolKey = `${key}::${imgModel}`;
+      if ((global.__imageCooldownMap.get(coolKey) || 0) > imgNow) continue;
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${imgModel}:generateContent`;
+      try {
+        const res = await callGeminiWithRetry(
+          url,
+          {
+            contents: [{ parts: inputParts }],
+            generationConfig: { responseModalities: ["TEXT", "IMAGE"] }
+          },
+          imgRetries,
+          key
+        );
       const parts = res?.data?.candidates?.[0]?.content?.parts || [];
       let imgBuffer = null;
       let caption = "";
@@ -852,9 +893,16 @@ async function generateImageReply(promptText, mediaBuf = null, mimeType = "image
         return { imgBuffer, caption: caption.trim() };
       }
       if (caption.trim()) lastCaption = caption.trim();
-    } catch (err) {
-      lastErr = err;
-      console.error(`[AI_IMG_ERR:${imgModel}]`, err?.response?.status || err?.code || "", err?.response?.data || err?.message);
+      } catch (err) {
+        lastErr = err;
+        const st = err?.response?.status;
+        if (st === 429) {
+          global.__imageCooldownMap.set(coolKey, imgNow + 15 * 60 * 1000);
+        } else if (st === 401 || st === 403) {
+          global.__imageCooldownMap.set(coolKey, imgNow + 24 * 60 * 60 * 1000);
+        }
+        console.error(`[AI_IMG_ERR:${imgModel}]`, st || err?.code || "", err?.response?.data || err?.message);
+      }
     }
   }
   if (lastErr && !lastCaption) throw lastErr;
@@ -1002,7 +1050,7 @@ async function generateVoiceReply(replyText) {
   const spokenText = cleanTextForSpeech(replyText);
   if (!spokenText) return null;
 
-  const ttsPayload = {
+  const tts38Payload = {
     contents: [
       {
         role: "user",
@@ -1026,20 +1074,56 @@ async function generateVoiceReply(replyText) {
     }
   };
 
+  const tts25Payload = {
+    contents: [
+      {
+        role: "user",
+        parts: [{ text: spokenText }]
+      }
+    ],
+    generationConfig: {
+      responseModalities: ["AUDIO"],
+      speechConfig: {
+        voiceConfig: {
+          prebuiltVoiceConfig: {
+            voiceName: TTS_VOICE
+          }
+        }
+      }
+    }
+  };
+
+  const ttsCandidates = [
+    { model: TTS_MODEL, payload: tts38Payload },
+    { model: TTS_LITE_MODEL, payload: tts38Payload },
+    { model: "gemini-2.5-flash-preview-tts", payload: tts25Payload }
+  ];
+
   const keys = getGeminiApiKeys();
+  if (!global.__ttsCooldownMap) global.__ttsCooldownMap = new Map();
+  const now = Date.now();
   let res = null;
   let lastErr = null;
   outer: for (const key of keys) {
-    for (const ttsModel of [TTS_MODEL, TTS_LITE_MODEL]) {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${ttsModel}:generateContent`;
+    for (const candidate of ttsCandidates) {
+      const coolKey = `${key}::${candidate.model}`;
+      const until = global.__ttsCooldownMap.get(coolKey) || 0;
+      if (until > now) continue;
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${candidate.model}:generateContent`;
       try {
-        res = await callGeminiWithRetry(url, ttsPayload, 0, key);
+        res = await callGeminiWithRetry(url, candidate.payload, 0, key);
         if (res?.data?.candidates?.[0]?.content?.parts?.some((p) => p.inlineData?.data)) {
           break outer;
         }
       } catch (err) {
         lastErr = err;
-        console.error(`[AI_TTS_ERR:${ttsModel}]`, err?.response?.status || err?.code || "", err?.response?.data || err?.message);
+        const st = err?.response?.status;
+        if (st === 429) {
+          global.__ttsCooldownMap.set(coolKey, now + 15 * 60 * 1000);
+        } else if (st === 401 || st === 403) {
+          global.__ttsCooldownMap.set(coolKey, now + 24 * 60 * 60 * 1000);
+        }
+        console.error(`[AI_TTS_ERR:${candidate.model}]`, st || err?.code || "", err?.response?.data || err?.message);
       }
     }
   }
@@ -1047,16 +1131,6 @@ async function generateVoiceReply(replyText) {
   const parts = res?.data?.candidates?.[0]?.content?.parts || [];
   const audioPart = parts.find((p) => p.inlineData?.data);
   if (!audioPart) {
-    try {
-      const edgeVoice = await generateEdgeMaleVoice(spokenText);
-      if (edgeVoice?.buffer) return edgeVoice;
-    } catch (_) {}
-    try {
-      const freeVoice = await generateFreeUnlimitedVoice(spokenText);
-      if (freeVoice?.buffer) return freeVoice;
-    } catch (freeErr) {
-      console.error("[AI_FREE_TTS_ERR]", freeErr?.message);
-    }
     if (lastErr) throw lastErr;
     return null;
   }
@@ -1118,6 +1192,8 @@ async function handleAiMode({
   senderId,
   text,
   isBoss: defaultIsBoss,
+  mentionedJids = [],
+  quotedSenderId = "",
   mediaBuffer,
   mediaType,
   attachments,
@@ -1129,74 +1205,6 @@ async function handleAiMode({
   const cid = String(chatId || "").trim();
   const rawText = String(text || "").trim();
   const lower = rawText.toLowerCase();
-
-  if (lower === "ai ac") {
-    activeAiChats.add(cid);
-    chatHistories.delete(cid);
-    lastPhotoByChat.delete(cid);
-    busyChats.delete(cid);
-    await sendText("Ai mood on powered by Fahim");
-    return true;
-  }
-
-  if (lower === "ai off") {
-    activeAiChats.delete(cid);
-    hydrogenChats.delete(cid);
-    voiceReplyChats.delete(cid);
-    allVoiceReplyChats.delete(cid);
-    chatHistories.delete(cid);
-    busyChats.delete(cid);
-    saveAiState();
-    await sendText("Ai mood off by Fahim");
-    return true;
-  }
-
-  if (!activeAiChats.has(cid)) {
-    return false;
-  }
-
-  if (lower === "hydrogen on") {
-    hydrogenChats.add(cid);
-    saveAiState();
-    await sendText("⚡ Hydrogen Mode ON! এখন থেকে Gemini 4 Hydrogen দিয়ে ডিপ অ্যানালাইসিস, লাইভ সার্চ ও প্রফেশনাল কোডিং সাহায্য পাবেন।");
-    return true;
-  }
-
-  if (lower === "hydrogen off") {
-    hydrogenChats.delete(cid);
-    saveAiState();
-    await sendText("🚀 Hydrogen Mode OFF! এখন থেকে ফাস্ট নরমাল ফ্রি মোডে দ্রুত রিপ্লাই দেওয়া হবে।");
-    return true;
-  }
-
-  if (lower === "voice ac" || lower === "voice ac on") {
-    voiceReplyChats.add(cid);
-    saveAiState();
-    await sendText("🎙️ Voice mode ON! এখন থেকে শুধু ভয়েস মেসেজের উত্তর ডিপ সুন্দর ভয়েসে দেওয়া হবে (টেক্সটের উত্তর টেক্সটেই থাকবে)।");
-    return true;
-  }
-
-  if (lower === "voice ac off" || lower === "normal ac") {
-    voiceReplyChats.delete(cid);
-    allVoiceReplyChats.delete(cid);
-    saveAiState();
-    await sendText("📝 Voice mode OFF! এখন থেকে ভয়েস ও টেক্সট সব মেসেজের উত্তর টেক্সটে দেওয়া হবে।");
-    return true;
-  }
-
-  if (lower === "all ac" || lower === "all ac on") {
-    allVoiceReplyChats.add(cid);
-    saveAiState();
-    await sendText("🎧 All Voice Mode ON! এখন থেকে সব মেসেজের (টেক্সট, ইমোজি, ভয়েস) উত্তর ডিপ সুন্দর ভয়েসে দেওয়া হবে!");
-    return true;
-  }
-
-  if (lower === "all ac off") {
-    allVoiceReplyChats.delete(cid);
-    saveAiState();
-    await sendText("📝 All Voice Mode OFF! এখন থেকে সব মেসেজে আর ভয়েস যাবে না।");
-    return true;
-  }
 
   if (lower === "b4") {
     registerBoss(senderId);
@@ -1213,19 +1221,182 @@ async function handleAiMode({
   }
 
   const effectiveBoss = isUserBoss(senderId, defaultIsBoss);
+
+  if (effectiveBoss && lower === "ai ac") {
+    activeAiChats.add(cid);
+    chatHistories.delete(cid);
+    lastPhotoByChat.delete(cid);
+    busyChats.delete(cid);
+    saveAiState();
+    await sendText("Ai mood on powered by Fahim");
+    return true;
+  }
+
+  if (effectiveBoss && lower === "ai off") {
+    activeAiChats.delete(cid);
+    hydrogenChats.delete(cid);
+    voiceReplyChats.delete(cid);
+    allVoiceReplyChats.delete(cid);
+    permissionOnlyChats.delete(cid);
+    chatHistories.delete(cid);
+    busyChats.delete(cid);
+    saveAiState();
+    await sendText("Ai mood off by Fahim");
+    return true;
+  }
+
+  if (!activeAiChats.has(cid)) {
+    return false;
+  }
+
+  if (effectiveBoss && lower === "hydrogen on") {
+    hydrogenChats.add(cid);
+    saveAiState();
+    await sendText("⚡ Hydrogen Mode ON! এখন থেকে Gemini 4 Hydrogen দিয়ে ডিপ অ্যানালাইসিস, লাইভ সার্চ ও প্রফেশনাল কোডিং সাহায্য পাবেন।");
+    return true;
+  }
+
+  if (effectiveBoss && lower === "hydrogen off") {
+    hydrogenChats.delete(cid);
+    saveAiState();
+    await sendText("🚀 Hydrogen Mode OFF! এখন থেকে ফাস্ট নরমাল ফ্রি মোডে দ্রুত রিপ্লাই দেওয়া হবে।");
+    return true;
+  }
+
+  if (effectiveBoss && (lower === "voice ac" || lower === "voice ac on")) {
+    voiceReplyChats.add(cid);
+    saveAiState();
+    await sendText("🎙️ Voice mode ON! এখন থেকে শুধু ভয়েস মেসেজের উত্তর ডিপ সুন্দর ভয়েসে দেওয়া হবে (টেক্সটের উত্তর টেক্সটেই থাকবে)।");
+    return true;
+  }
+
+  if (effectiveBoss && (lower === "voice ac off" || lower === "normal ac")) {
+    voiceReplyChats.delete(cid);
+    allVoiceReplyChats.delete(cid);
+    saveAiState();
+    await sendText("📝 Voice mode OFF! এখন থেকে ভয়েস ও টেক্সট সব মেসেজের উত্তর টেক্সটে দেওয়া হবে।");
+    return true;
+  }
+
+  if (effectiveBoss && (lower === "all ac" || lower === "all ac on" || lower === "ac all on")) {
+    allVoiceReplyChats.add(cid);
+    permissionOnlyChats.delete(cid);
+    saveAiState();
+    await sendText("🎧 All Voice Mode ON! এখন থেকে গ্রুপের সবার সব মেসেজের (টেক্সট, ইমোজি, ভয়েস) উত্তর ডিপ সুন্দর ভয়েসে দেওয়া হবে!");
+    return true;
+  }
+
+  if (effectiveBoss && lower === "all ac off") {
+    allVoiceReplyChats.delete(cid);
+    saveAiState();
+    await sendText("📝 All Voice Mode OFF! এখন থেকে সব মেসেজে আর ভয়েস যাবে না।");
+    return true;
+  }
+
+  // Group Permission & Anti-Spam System (Admin/Boss only)
+  if (effectiveBoss && /^(?:perm|permission|allow)(?:\s|$)/i.test(lower)) {
+    if (lower === "perm off" || lower === "permission off") {
+      permissionOnlyChats.delete(cid);
+      saveAiState();
+      await sendText("🔓 পারমিশন মোড OFF! এখন থেকে গ্রুপের সবাই বটের সাথে কথা বলতে পারবে।");
+      return true;
+    }
+    if (lower === "perm clear" || lower === "permission clear") {
+      allowedChatUsers.delete(cid);
+      permissionOnlyChats.delete(cid);
+      saveAiState();
+      await sendText("🗑️ পারমিশন লিস্ট ক্লিয়ার করা হয়েছে এবং সবাইকে আবার কথা বলার অনুমতি দেওয়া হয়েছে।");
+      return true;
+    }
+    if (lower === "perm list" || lower === "permission list") {
+      const list = Array.from(allowedChatUsers.get(cid) || []);
+      const modeStr = permissionOnlyChats.has(cid) ? "ON (শুধু অনুমোদিত মেম্বার)" : "OFF (সবার জন্য খোলা)";
+      await sendText(
+        `🛡️ গ্রুপ পারমিশন স্ট্যাটাস: ${modeStr}\n` +
+        (list.length ? `অনুমোদিত ইউজার (${list.length} জন):\n` + list.map((d, i) => `${i + 1}. @${d}`).join("\n") : "কোনো আলাদা ইউজার অ্যাড করা নেই।")
+      );
+      return true;
+    }
+    if (/^(?:perm\s+(?:remove|rm|del)|unperm)\b/i.test(lower)) {
+      const targets = new Set();
+      for (const m of mentionedJids) {
+        const d = extractDigits(m);
+        if (d) targets.add(d);
+      }
+      if (quotedSenderId) {
+        const qd = extractDigits(quotedSenderId);
+        if (qd) targets.add(qd);
+      }
+      if (targets.size === 0) {
+        await sendText("❌ যাকে বাদ দিতে চান তাকে মেনশন করে লিখুন: perm remove @নাম");
+        return true;
+      }
+      const setVal = allowedChatUsers.get(cid) || new Set();
+      for (const d of targets) setVal.delete(d);
+      allowedChatUsers.set(cid, setVal);
+      saveAiState();
+      await sendText(`✅ ${targets.size} জনকে পারমিশন লিস্ট থেকে বাদ দেওয়া হয়েছে।`);
+      return true;
+    }
+    const targets = new Set();
+    for (const m of mentionedJids) {
+      const d = extractDigits(m);
+      if (d) targets.add(d);
+    }
+    if (quotedSenderId) {
+      const qd = extractDigits(quotedSenderId);
+      if (qd) targets.add(qd);
+    }
+    if (targets.size === 0) {
+      await sendText("🛡️ যাকে পারমিশন দিতে চান তাকে মেনশন করে লিখুন:\nperm @নাম1 @নাম2\n\nসবার জন্য আবার চালু করতে লিখুন: ac all on বা perm off");
+      return true;
+    }
+    const setVal = allowedChatUsers.get(cid) || new Set();
+    for (const d of targets) setVal.add(d);
+    allowedChatUsers.set(cid, setVal);
+    permissionOnlyChats.add(cid);
+    saveAiState();
+    const addedTags = Array.from(targets).map((d) => `@${d}`).join(", ");
+    await sendText(`🛡️ পারমিশন মোড ON!\nএখন থেকে শুধু বট এডমিন ও অনুমোদিত (${addedTags}) কথা বলতে ও ভয়েস পেতে পারবে—বাকিদের স্পাম ইগনোর করা হবে।\n\nসবার জন্য আবার খুলতে লিখুন: ac all on বা perm off`);
+    return true;
+  }
+
+  if (effectiveBoss && /^unperm(?:\s|$)/i.test(lower)) {
+    const targets = new Set();
+    for (const m of mentionedJids) {
+      const d = extractDigits(m);
+      if (d) targets.add(d);
+    }
+    if (quotedSenderId) {
+      const qd = extractDigits(quotedSenderId);
+      if (qd) targets.add(qd);
+    }
+    if (targets.size === 0) {
+      await sendText("❌ যাকে বাদ দিতে চান তাকে মেনশন করে লিখুন: unperm @নাম");
+      return true;
+    }
+    const setVal = allowedChatUsers.get(cid) || new Set();
+    for (const d of targets) setVal.delete(d);
+    allowedChatUsers.set(cid, setVal);
+    saveAiState();
+    await sendText(`✅ ${targets.size} জনকে পারমিশন লিস্ট থেকে বাদ দেওয়া হয়েছে।`);
+    return true;
+  }
   await ensureCloudMemoriesSynced();
 
   if (effectiveBoss && /^setkey\s+\S+/i.test(rawText)) {
-    const newKey = rawText.replace(/^setkey\s+/i, "").trim();
-    saveGeminiApiKey(newKey);
-    await sendText(`✅ নতুন Gemini API Key সেভ করা হয়েছে! (মোট Key: ${getGeminiApiKeys().length}টি)`);
+    const newKeys = rawText.replace(/^setkey\s+/i, "").split(/\s+/).map((s) => s.trim()).filter(Boolean);
+    clearGeminiApiKeys();
+    for (const k of newKeys) addGeminiApiKey(k);
+    await sendText(`✅ নতুন ${newKeys.length}টি Gemini API Key সেভ করা হয়েছে! (মোট Key: ${getGeminiApiKeys().length}টি)`);
     return true;
   }
 
   if (effectiveBoss && /^addkey\s+\S+/i.test(rawText)) {
-    const extraKey = rawText.replace(/^addkey\s+/i, "").trim();
-    const total = addGeminiApiKey(extraKey);
-    await sendText(`✅ অতিরিক্ত API Key যোগ করা হয়েছে! এখন মোট ${total}টি Key অটোমেটিক রোটেশন করবে।`);
+    const extraKeys = rawText.replace(/^addkey\s+/i, "").split(/\s+/).map((s) => s.trim()).filter(Boolean);
+    let total = getGeminiApiKeys().length;
+    for (const k of extraKeys) total = addGeminiApiKey(k);
+    await sendText(`✅ ${extraKeys.length}টি নতুন API Key যোগ করা হয়েছে! এখন মোট ${total}টি Key অটোমেটিক রোটেশন করবে।`);
     return true;
   }
 
@@ -1304,6 +1475,25 @@ async function handleAiMode({
 
   if (!rawText && !hasPhoto && !hasAudio && !hasVideo && !hasDocument) {
     return true;
+  }
+
+  // Group Permission Gate: পারমিশন মোড অন থাকলে শুধু এডমিন ও অনুমোদিত মেম্বারই রিপ্লাই পাবে
+  if (permissionOnlyChats.has(cid) && !effectiveBoss) {
+    const senderDigits = extractDigits(senderId);
+    const allowedSet = allowedChatUsers.get(cid);
+    if (!allowedSet || !allowedSet.has(senderDigits)) {
+      return true;
+    }
+  }
+
+  // Per-user Anti-Spam Cooldown (গ্রুপে সাধারণ মেম্বারদের অতিরিক্ত স্পাম আটকাবে)
+  if (!effectiveBoss && cid.endsWith("@g.us")) {
+    const uKey = `${cid}::${extractDigits(senderId)}`;
+    const lastU = userCooldownMap.get(uKey) || 0;
+    if (Date.now() - lastU < 4000) {
+      return true;
+    }
+    userCooldownMap.set(uKey, Date.now());
   }
 
   // Strict Anti-Spam Lock: বট টাইপিং/রিপ্লাই চলাকালীন নতুন মেসেজ এলে তা কিউতে জমা না করে সরাসরি ইগনোর করবে
