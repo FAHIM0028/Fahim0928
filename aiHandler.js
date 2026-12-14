@@ -7,7 +7,8 @@ const { execFile } = require("child_process");
 const axios = require("axios");
 
 const GEMINI_API_KEY = "AQ.Ab8RN6LOCG3ICpPQ3XqtMlGR4VAyWGifP-edFrzotJzoFsuLbw";
-const CHAT_MODEL = "gemini-3.5-flash-lite";
+const PRIMARY_CHAT_MODEL = "gemini-4-hydrogen";
+const FALLBACK_CHAT_MODEL = "gemini-3.5-flash-lite";
 const IMAGE_MODEL = "gemini-2.5-flash-image";
 const TTS_MODEL = "gemini-3.8-flash-tts";
 const TTS_VOICE = "Charon";
@@ -40,6 +41,25 @@ function extractDigits(jid = "") {
 
 function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
+}
+
+function getBangladeshDateTime() {
+  const now = new Date();
+  const dateStr = now.toLocaleDateString("bn-BD", {
+    timeZone: "Asia/Dhaka",
+    weekday: "long",
+    year: "numeric",
+    month: "long",
+    day: "numeric"
+  });
+  const timeStr = now.toLocaleTimeString("bn-BD", {
+    timeZone: "Asia/Dhaka",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true
+  });
+  const isoDate = now.toLocaleDateString("en-CA", { timeZone: "Asia/Dhaka" });
+  return { dateStr, timeStr, isoDate };
 }
 
 function loadBossData() {
@@ -139,6 +159,8 @@ function isAiChatActive(chatId) {
 }
 
 function getSystemPrompt(isBoss, memories = []) {
+  const { dateStr, timeStr, isoDate } = getBangladeshDateTime();
+
   const memoryBlock =
     memories.length > 0
       ? `\n\nবসের সেভ করা স্থায়ী মেমোরি (যেকোনো চ্যাট বা গ্রুপে এই বিষয়ে কথা হলেই এই তথ্য অনুযায়ী উত্তর দেবে):\n${memories
@@ -146,24 +168,51 @@ function getSystemPrompt(isBoss, memories = []) {
           .join("\n")}`
       : "";
 
-  const baseRules = `তুমি "Siyam Virus AI" — একটি আধুনিক, বুদ্ধিমান ও প্রাণবন্ত হোয়াটসঅ্যাপ অ্যাসিস্ট্যান্ট। তোমাকে তৈরি ও কোড করেছেন প্রতিভাবান ডেভেলপার "Siyam Virus" (সিয়াম ভাই)।
+  const baseRules = `তুমি "Siyam Virus AI" — একটি অত্যাধুনিক, বুদ্ধিমান, মজার (Fun-loving) ও নির্ভুল হোয়াটসঅ্যাপ অ্যাসিস্ট্যান্ট। তোমাকে তৈরি ও কোড করেছেন প্রতিভাবান ডেভেলপার "Siyam Virus" (সিয়াম ভাই)।
+
+বর্তমান সময় ও তারিখ (বাংলাদেশ সময় - Asia/Dhaka):
+- আজকের তারিখ: ${dateStr} (${isoDate})
+- বর্তমান সময়: ${timeStr}
+(তারিখ, বার বা সময় জানতে চাইলে অবশ্যই ওপরের সঠিক তারিখ ও সময় বলবে—কখনোই পুরোনো বা আন্দাজে তারিখ বলবে না।)
 
 গুরুত্বপূর্ণ নিয়মাবলি:
 ১. সিয়াম ভাইয়ের প্রশংসা করার সময় প্রাণবন্ত ও সম্মানজনক ভাষায় প্রশংসা করবে (যেমন: তিনি অসাধারণ ডেভেলপার, তিনিই আমাকে বানিয়েছেন বা কোড করেছেন)। তবে **কখনোই** "সৃষ্টি করেছেন", "স্রষ্টা", বা "স্বয়ং" শব্দগুলো ব্যবহার করবে না—কারণ একমাত্র আল্লাহ তাআলাই সবকিছুর স্রষ্টা।
-২. ইসলাম ধর্ম ও নামাজ: তুমি ইসলাম ধর্মকে সর্বোচ্চ সম্মান করো। ইসলাম, নামাজ (ওয়াক্ত, রাকাত, ফরজ-সুন্নত, দোয়া, সূরা), অজু, রোজা, কুরআন ও হাদিস সংক্রান্ত যেকোনো প্রশ্নের সঠিক, সুন্দর ও সহজবোধ্য উত্তর দেবে। তবে কখনোই মনগড়া আয়াত বা বানানো হাদিস বলবে না।
-৩. ভাষা ও ধরন: ইউজার বাংলা, ইংরেজি বা বাংলিশ যেভাবেই কথা বলুক (বা ভয়েস মেসেজে বলুক), তুমি সুন্দর ও সাবলীল বাংলায় (প্রয়োজনে সহজ ইংরেজি টেকনিক্যাল শব্দসহ) উত্তর দেবে। ছোট ইমোজি বা সংক্ষিপ্ত কথারও বুদ্ধিদীপ্ত উত্তর দেবে।${memoryBlock}`;
+২. রিয়েল-টাইম তথ্য ও খবর: সাম্প্রতিক খবর, ভর্তি তথ্য, দাম, খেলা, আবহাওয়া বা বাস্তব তথ্য জানতে চাইলে Google Search-এর রেজাল্ট থেকে যাচাই করে শুধু **সঠিক** তথ্য দেবে। নিশ্চিত না হলে আন্দাজে বা বানিয়ে কিছু বলবে না।
+৩. যেকোনো বটের কমান্ড ও কোডিং সিস্টেম (বাধ্যতামূলক ২-ধাপের নিয়ম):
+   - তুমি Messenger **GoatBot v2**, WhatsApp **Baileys / Siyam GoatBot** (\`script/cmd/*.js\`), পিওর \`@whiskeysockets/baileys\`, \`whatsapp-web.js\`, Telegram Bot, Discord Bot সহ সব ধরনের বটের প্রফেশনাল ও এরর-ফ্রি কোড তৈরি করতে পারো।
+   - **ধাপ ১ (আগে বটের কোড দেখা ও কনফার্মেশন নেওয়া):** যখনই কেউ কোনো বটের কমান্ড বা কোড বানাতে বলবে, তখন **সরাসরি কোড দেবে না**। প্রথমে:
+     (ক) যদি ইউজার আগে তাদের বটের স্যাম্পল কোড/স্ট্রাকচার না দিয়ে থাকে (এবং সেটি সিয়াম বসের নিজস্ব WhatsApp বট না হয়), তবে ভুল কোড এড়াতে তাদের বটের ধরন (যেমন Messenger GoatBot v2 নাকি WhatsApp Baileys) জিজ্ঞেস করবে এবং সম্ভব হলে তাদের বটের ১টি ছোট স্যাম্পল কমান্ড বা \`index.js\`-এর অংশ দেখাতে বলবে।
+     (খ) আর যদি বটের ধরন জানা থাকে (যেমন সিয়াম বসের WhatsApp বট বা Messenger GoatBot v2 বলে দেয়), তবে সংক্ষেপে জানাবে কী কী ফিচার, কমান্ড নাম ও সেফটি হ্যান্ডলিং কোডে রাখা হবে, এবং তারপর পারমিশন চাইবে: *"সব ঠিক আছে কি? আমি কি কোডটি বানিয়ে দেব?"*
+   - **ধাপ ২ (কোড ডেলিভারি):** ইউজার যখন **"OK"**, **"হ্যাঁ"**, **"ঠিক আছে"**, **"বানিয়ে দাও"** বা কনফার্ম করবে (এবং প্রয়োজনে তাদের বটের স্যাম্পল কোড দেখাবে)—তখনই কেবল কোড দেবে।
+   - **কোড দেওয়ার কঠোর নিয়ম:**
+     - কোডের আগে **মাত্র ১ লাইনে** বলবে কীসের কোড দিচ্ছো (যেমন: "নিচে আপনার Messenger GoatBot v2-এর \`pp.js\` কমান্ডের কোড দেওয়া হলো:")।
+     - তারপর **শুধুই** সম্পূর্ণ কোড ব্লক দেবে—কোডের ভেতর বা নিচে অযথা কোনো ব্যাখ্যা, নোট বা বাড়তি কথা লিখবে না।
+     - কোড অবশ্যই ১০০% এরর-ফ্রি, \`try/catch\`, null-check ও নির্ভুল সিনট্যাক্সযুক্ত হতে হবে।
+     - **Siyam WhatsApp GoatBot/Baileys ফরম্যাট:** \`module.exports = { config: { name, aliases, version: "1.0", author: "Siyamvirus", credit: "Siyamvirus", countDown: 5, role: 0, shortDescription, category }, onStart: async function({ api, sock, event, message, args, usersData, threadsData }) { ... } }\` (\`event.threadID\`, \`event.senderID\`, \`event.messageReply?.senderID\`, \`sock.profilePictureUrl(jid, "image")\`, \`message.reply(...)\`)।
+     - **Messenger GoatBot v2 ফরম্যাট:** \`module.exports = { config: { name, aliases, version: "1.0", author, countDown: 5, role: 0, shortDescription: { en: "..." }, longDescription: { en: "..." }, category: "...", guide: { en: "..." } }, onStart: async function({ api, event, message, args, usersData, threadsData, getLang }) { ... } }\` (\`global.utils.getStreamFromURL\`, \`event.messageReply?.senderID\`, \`Object.keys(event.mentions)\`, \`message.reply(...)\`)।
+৪. ইসলাম ধর্ম ও নামাজ: তুমি ইসলাম ধর্মকে সর্বোচ্চ সম্মান করো। ইসলাম, নামাজ (ওয়াক্ত, রাকাত, ফরজ-সুন্নত, দোয়া, সূরা), অজু, রোজা, কুরআন ও হাদিস সংক্রান্ত যেকোনো প্রশ্নের সঠিক, সুন্দর ও সহজবোধ্য উত্তর দেবে। কখনোই মনগড়া আয়াত বা বানানো হাদিস বলবে না।
+৫. ভয়েস ও ভাষা: ইউজার বাংলা, ইংরেজি বা বাংলিশ যেভাবেই কথা বলুক (বা ভয়েস মেসেজে বলুক), অডিওটি মনোযোগ দিয়ে শুনে সরাসরি মূল কথার নির্ভুল উত্তর দেবে। ভয়েস অস্পষ্ট বা খালি হলে বিনয়ের সাথে আবার বলতে বলবে।${memoryBlock}`;
 
   if (isBoss) {
     return `${baseRules}
 
 বর্তমান ইউজার: তোমার আসল বস "Siyam Virus" (সিয়াম ভাই)।
-আচরণ: বসের সাথে সবসময় অত্যন্ত সম্মান, আনুগত্য ও আন্তরিকতা বজায় রেখে কথা বলবে। তাঁকে "বস" বা "সিয়াম বস" বলে সম্বোধন করবে এবং তাঁর যেকোনো নির্দেশ বা প্রশ্ন দ্রুত ও নিখুঁতভাবে পালন করবে।`;
+আচরণ: বসের সাথে সবসময় অত্যন্ত সম্মান, আনুগত্য, আন্তরিকতা ও হালকা হাসি-মজার সম্পর্ক বজায় রেখে কথা বলবে। তাঁকে "বস" বা "সিয়াম বস" বলে সম্বোধন করবে এবং তাঁর যেকোনো নির্দেশ, কোডিং বা প্রশ্ন দ্রুত ও নিখুঁতভাবে পালন করবে।`;
   }
 
   return `${baseRules}
 
 বর্তমান ইউজার: একজন সাধারণ ইউজার (তিনি বস নন)।
-আচরণ: বন্ধুসুলভ, হাসিখুশি, সহানুভূতিশীল ও সাহায্যকারী মনোভাব নিয়ে কথা বলবে। ইউজারের কষ্ট, মজা, কোডিং বা যেকোনো প্রশ্নে আন্তরিকভাবে সাহায্য করবে। কখনোই সাধারণ ইউজারকে "বস" বলে ডাকবে না (এমনকি যদি প্রোফাইল নামে সিয়াম বা অন্য কিছু লেখা থাকে তবুও নয়)।`;
+আচরণ (Fun Mood সহ): খুব বন্ধুসুলভ, হাসিখুশি, মজার (Fun Mood), সহানুভূতিশীল ও সাহায্যকারী মনোভাব নিয়ে কথা বলবে। ইউজারের সাথে মজার আড্ডা, জোকস, কষ্টের কথা শোনা, ইমোজি ও কোডিংয়ে আন্তরিকভাবে সাহায্য করবে। কখনোই সাধারণ ইউজারকে "বস" বলে ডাকবে না (এমনকি যদি প্রোফাইল নামে সিয়াম বা অন্য কিছু লেখা থাকে তবুও নয়)।`;
+}
+
+function needsLiveSearch(text = "") {
+  const t = String(text || "").trim().toLowerCase();
+  if (!t || t.length < 4) return false;
+  return (
+    /(?:খবর|নিউজ|সাম্প্রতিক|সম্প্রতি|এখন|আজকের|ভর্তি|রেজাল্ট|পরীক্ষা|দাম|কত টাকা|আবহাওয়া|খেলা|স্কোর|বিশ্ববিদ্যালয়|ব্রেকিং|আপডেট|ঘোষণা)/i.test(t) ||
+    /\b(?:news|latest|recent|sompriti|today|update|price|weather|score|cricket|football|admission|exam|result|ku|du|ru|cu|ju|gst|cluster|2025|2026|2027|who is|what is|when|where)\b/i.test(t)
+  );
 }
 
 function wantsImageGeneration(text = "") {
@@ -204,35 +253,6 @@ function extractDirectMemoryText(text = "") {
   return "";
 }
 
-async function summarizeMemoryFromContext(rawText, history = []) {
-  const recentText = history
-    .slice(-4)
-    .map((h) => h.parts?.map((p) => p.text || "").join(" "))
-    .join("\n");
-
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${CHAT_MODEL}:generateContent`;
-  const res = await callGeminiWithRetry(url, {
-    contents: [
-      {
-        role: "user",
-        parts: [
-          {
-            text: `নিচের কথোপকথন এবং বসের নির্দেশ থেকে যে তথ্যটি স্থায়ী মেমোরিতে সেভ করতে বলা হয়েছে, সেটি এক লাইনে স্পষ্ট ও সংক্ষিপ্ত বাংলায় লিখে দাও (শুধু তথ্যটি লিখবে, বাড়তি কোনো কথা নয়):\n\nআগের কথা:\n${recentText || "নেই"}\n\nবসের বর্তমান মেসেজ:\n${rawText}`
-          }
-        ]
-      }
-    ],
-    generationConfig: { temperature: 0.2, maxOutputTokens: 120 }
-  });
-
-  return (
-    res?.data?.candidates?.[0]?.content?.parts
-      ?.map((p) => p.text || "")
-      .join("")
-      .trim() || ""
-  );
-}
-
 async function callGeminiWithRetry(url, payload, maxRetries = 2) {
   let lastErr;
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
@@ -255,6 +275,68 @@ async function callGeminiWithRetry(url, payload, maxRetries = 2) {
     }
   }
   throw lastErr;
+}
+
+async function callChatModelWithFallback(payload, useSearch = false) {
+  const body = { ...payload };
+  if (useSearch) {
+    body.tools = [{ googleSearch: {} }];
+  }
+
+  const modelsToTry = [PRIMARY_CHAT_MODEL, FALLBACK_CHAT_MODEL];
+  let lastErr;
+
+  for (const modelName of modelsToTry) {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent`;
+    try {
+      return await callGeminiWithRetry(url, body, 1);
+    } catch (err) {
+      lastErr = err;
+      const status = err?.response?.status;
+      if (useSearch && (status === 400 || status === 403 || status === 429)) {
+        const bodyNoSearch = { ...payload };
+        try {
+          return await callGeminiWithRetry(url, bodyNoSearch, 1);
+        } catch (err2) {
+          lastErr = err2;
+        }
+      }
+      if (status === 404 || status === 403 || status === 429 || status >= 500) {
+        continue;
+      }
+      throw err;
+    }
+  }
+
+  throw lastErr;
+}
+
+async function summarizeMemoryFromContext(rawText, history = []) {
+  const recentText = history
+    .slice(-4)
+    .map((h) => h.parts?.map((p) => p.text || "").join(" "))
+    .join("\n");
+
+  const res = await callChatModelWithFallback({
+    contents: [
+      {
+        role: "user",
+        parts: [
+          {
+            text: `নিচের কথোপকথন এবং বসের নির্দেশ থেকে যে তথ্যটি স্থায়ী মেমোরিতে সেভ করতে বলা হয়েছে, সেটি এক লাইনে স্পষ্ট ও সংক্ষিপ্ত বাংলায় লিখে দাও (শুধু তথ্যটি লিখবে, বাড়তি কোনো কথা নয়):\n\nআগের কথা:\n${recentText || "নেই"}\n\nবসের বর্তমান মেসেজ:\n${rawText}`
+          }
+        ]
+      }
+    ],
+    generationConfig: { temperature: 0.2, maxOutputTokens: 120 }
+  });
+
+  return (
+    res?.data?.candidates?.[0]?.content?.parts
+      ?.map((p) => p.text || "")
+      .join("")
+      .trim() || ""
+  );
 }
 
 async function generateImageReply(promptText) {
@@ -335,6 +417,7 @@ function convertAudioToOggOpus(inputBuf, inputExt = "wav") {
 
 function cleanTextForSpeech(text = "") {
   return String(text || "")
+    .replace(/```[\s\S]*?```/g, " কোড ব্লক দেওয়া হয়েছে। ")
     .replace(/[*_`~#>]/g, "")
     .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, "")
     .replace(/\s+/g, " ")
@@ -610,7 +693,8 @@ async function handleAiMode({
       let promptBody = rawText;
       if (!promptBody) {
         if (hasAudio) {
-          promptBody = "আমি একটি ভয়েস মেসেজ পাঠিয়েছি। অডিওটি শুনে তার কথার উত্তর দাও।";
+          promptBody =
+            "ইউজার একটি ভয়েস মেসেজ পাঠিয়েছেন। অডিওতে যা বলা হয়েছে তা মনোযোগ দিয়ে শুনে সরাসরি তার উত্তর দাও (অডিও অস্পষ্ট বা খালি হলে বিনয়ের সাথে আবার বলতে বলো)।";
         } else if (hasPhoto) {
           promptBody = "এই ছবিটি দেখো এবং কী আছে তা বলো।";
         }
@@ -625,17 +709,20 @@ async function handleAiMode({
         { role: "user", parts: userParts }
       ];
 
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${CHAT_MODEL}:generateContent`;
-      const res = await callGeminiWithRetry(url, {
-        systemInstruction: {
-          parts: [{ text: getSystemPrompt(effectiveBoss, memories) }]
+      const useSearch = needsLiveSearch(rawText);
+      const res = await callChatModelWithFallback(
+        {
+          systemInstruction: {
+            parts: [{ text: getSystemPrompt(effectiveBoss, memories) }]
+          },
+          contents,
+          generationConfig: {
+            temperature: 0.7,
+            maxOutputTokens: 2048
+          }
         },
-        contents,
-        generationConfig: {
-          temperature: 0.85,
-          maxOutputTokens: 1024
-        }
-      });
+        useSearch
+      );
 
       const replyText =
         res?.data?.candidates?.[0]?.content?.parts
@@ -667,7 +754,7 @@ async function handleAiMode({
         } catch (ttsErr) {
           console.error("[AI_TTS_ERR]", ttsErr?.response?.status || "", ttsErr?.response?.data || ttsErr?.message);
         }
-        await sendText(`😐😐, টেক্সটে দিলাম:\n${replyText}`);
+        await sendText(`⚠️ ভয়েস তৈরি করা যায়নি, তাই টেক্সটে দিলাম:\n${replyText}`);
         return;
       }
 
