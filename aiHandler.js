@@ -108,6 +108,8 @@ const CACHE_DIR = path.join(process.cwd(), "cache");
 const BOSS_FILE = path.join(CACHE_DIR, "ai_bosses.json");
 const MEMORY_FILE = path.join(CACHE_DIR, "boss_memories.json");
 const STATE_FILE = path.join(CACHE_DIR, "ai_state.json");
+const ELEVEN_KEY_FILE = path.join(CACHE_DIR, "eleven_key.txt");
+const BOSS_LOGO_FILE = path.join(CACHE_DIR, "boss_logo.png");
 
 const activeAiChats = new Set();
 const hydrogenChats = new Set();
@@ -118,6 +120,42 @@ const allowedChatUsers = new Map();
 const chatVoiceByChat = new Map();
 const lastVoiceMenuByChat = new Map();
 const pendingVoicePreviewByChat = new Map();
+const talkModeChats = new Set();
+const BOT_SIGNATURE = "\u200b\u200c\u200d";
+const ignoredBots = new Set();
+const iqTargets = new Set();
+const groupConversationLog = new Map();
+let ttsUsage = { dateKey: "", geminiCount: 0, elevenCount: 0, elevenChars: 0 };
+
+function getBdtDateKey() {
+  try {
+    return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Dhaka" }).format(new Date());
+  } catch (_) {
+    return new Date().toISOString().slice(0, 10);
+  }
+}
+
+function ensureTodayTtsUsage() {
+  const today = getBdtDateKey();
+  if (ttsUsage.dateKey !== today) {
+    ttsUsage = { dateKey: today, geminiCount: 0, elevenCount: 0, elevenChars: 0 };
+  }
+  return ttsUsage;
+}
+
+function recordTtsUsage(provider = "gemini", charLen = 0) {
+  const u = ensureTodayTtsUsage();
+  if (provider === "eleven") {
+    u.elevenCount += 1;
+    u.elevenChars += Number(charLen || 0);
+  } else {
+    u.geminiCount += 1;
+  }
+  saveAiState();
+}
+const bgmEnabledChats = new Set();
+const elevenVoiceByChat = new Map();
+const elevenMenuCacheByChat = new Map();
 const userCooldownMap = new Map();
 
 function loadAiState() {
@@ -139,6 +177,19 @@ function loadAiState() {
       if (s.chatVoices && typeof s.chatVoices === "object") {
         for (const [chatKey, vName] of Object.entries(s.chatVoices)) {
           if (vName) chatVoiceByChat.set(chatKey, String(vName));
+        }
+      }
+      (Array.isArray(s.talk) ? s.talk : []).forEach((id) => talkModeChats.add(id));
+      (Array.isArray(s.bgm) ? s.bgm : []).forEach((id) => bgmEnabledChats.add(id));
+      (Array.isArray(s.ignoredBots) ? s.ignoredBots : []).forEach((id) => ignoredBots.add(id));
+      (Array.isArray(s.iqTargets) ? s.iqTargets : []).forEach((id) => iqTargets.add(id));
+      if (s.ttsUsage && typeof s.ttsUsage === "object") {
+        ttsUsage = { ...ttsUsage, ...s.ttsUsage };
+        ensureTodayTtsUsage();
+      }
+      if (s.elevenVoices && typeof s.elevenVoices === "object") {
+        for (const [chatKey, vObj] of Object.entries(s.elevenVoices)) {
+          if (vObj && vObj.id) elevenVoiceByChat.set(chatKey, vObj);
         }
       }
     }
@@ -165,7 +216,13 @@ function saveAiState() {
         allVoice: Array.from(allVoiceReplyChats),
         permOnly: Array.from(permissionOnlyChats),
         allowedUsers: allowedUsersObj,
-        chatVoices: chatVoicesObj
+        chatVoices: chatVoicesObj,
+        talk: Array.from(talkModeChats),
+        ignoredBots: Array.from(ignoredBots),
+        iqTargets: Array.from(iqTargets),
+        ttsUsage: ensureTodayTtsUsage(),
+        bgm: Array.from(bgmEnabledChats),
+        elevenVoices: Object.fromEntries(elevenVoiceByChat.entries())
       },
       { spaces: 2 }
     );
@@ -175,9 +232,159 @@ function saveAiState() {
 loadAiState();
 const chatHistories = new Map();
 const lastPhotoByChat = new Map();
+const lastAudioByChat = new Map();
+
+const ELEVEN_FALLBACK_VOICES = [
+  { id: "EXAVITQu4vr4xnSDxMaL", name: "Sarah", gender: "female", bnDesc: "শান্ত, নির্ভরযোগ্য ও আত্মবিশ্বাসী রিয়েল মেয়ে কণ্ঠ" },
+  { id: "FGY2WhTYpPnrIDTdsKH5", name: "Laura", gender: "female", bnDesc: "প্রাণবন্ত, চঞ্চল ও ন্যাচারাল মেয়ে কণ্ঠ" },
+  { id: "Xb7hH8MSUJpSbSDYk0k2", name: "Alice", gender: "female", bnDesc: "স্পষ্ট, স্মার্ট ও শিক্ষামূলক মেয়ে কণ্ঠ" },
+  { id: "XrExE9yKIg1WjnnlVkGX", name: "Matilda", gender: "female", bnDesc: "প্রফেশনাল, জ্ঞানী ও সাবলীল মেয়ে কণ্ঠ" },
+  { id: "cgSgspJ2msm6clMCkdW9", name: "Jessica", gender: "female", bnDesc: "হাসিখুশি, উজ্জ্বল ও মিষ্টি মেয়ে কণ্ঠ" },
+  { id: "hpp4J3VqNfWAUOO0d1Us", name: "Bella", gender: "female", bnDesc: "প্রফেশনাল, উষ্ণ ও মাধুর্যময় মেয়ে কণ্ঠ" },
+  { id: "pFZP5JQG7iQjIQuC4Bku", name: "Lily", gender: "female", bnDesc: "মোলায়েম, আদুরে ও নাটকীয় অভিনেত্রী কণ্ঠ" },
+  { id: "SAz9YHcvj6GT2YYXdXww", name: "River", gender: "female", bnDesc: "শান্ত, স্বাভাবিক ও তথ্যবহুল কণ্ঠ" },
+  { id: "CwhRBWXzGAHq8TQ4Fs17", name: "Roger", gender: "male", bnDesc: "সাবলীল, রিল্যাক্সড ও গম্ভীর ছেলে কণ্ঠ" },
+  { id: "IKne3meq5aSn9XLyUdCD", name: "Charlie", gender: "male", bnDesc: "গভীর, আত্মবিশ্বাসী ও এনার্জেটিক ছেলে কণ্ঠ" },
+  { id: "JBFqnCBsd6RMkjVDRZzb", name: "George", gender: "male", bnDesc: "উষ্ণ, গম্ভীর ও আকর্ষণীয় গল্পকার কণ্ঠ" },
+  { id: "N2lVS1w4EtoT3dr4eOWO", name: "Callum", gender: "male", bnDesc: "হালকা খসখসে, মজার ও চালাক স্টাইল কণ্ঠ" },
+  { id: "SOYHLrjzK2X1ezoPC6cr", name: "Harry", gender: "male", bnDesc: "তেজস্বী, রাগী ও শক্তিশালী যোদ্ধা কণ্ঠ" },
+  { id: "TX3LPaxmHKxFdv7VOQHJ", name: "Liam", gender: "male", bnDesc: "এনার্জেটিক ও সোশ্যাল মিডিয়া ক্রিয়েটর কণ্ঠ" },
+  { id: "bIHbv24MWmeRgasZH58o", name: "Will", gender: "male", bnDesc: "শান্ত, পজিটিভ ও চিল ছেলে কণ্ঠ" },
+  { id: "cjVigY5qzO86Huf0OWal", name: "Eric", gender: "male", bnDesc: "মসৃণ, ভদ্র ও বিশ্বাসযোগ্য ছেলে কণ্ঠ" },
+  { id: "iP95p4xoKVk53GoZ742B", name: "Chris", gender: "male", bnDesc: "আকর্ষণীয়, মিশুক ও একদম ন্যাচারাল কণ্ঠ" },
+  { id: "nPczCjzI2devNBz1zQrb", name: "Brian", gender: "male", bnDesc: "গভীর, ভরাট ও আরামদায়ক কণ্ঠ" },
+  { id: "onwK4e9ZLuTAKqWW03F9", name: "Daniel", gender: "male", bnDesc: "স্থির, স্পষ্ট ও সংবাদপাঠক স্টাইল কণ্ঠ" },
+  { id: "pNInz6obpgDQGcFmaJgB", name: "Adam", gender: "male", bnDesc: "অত্যন্ত শক্তিশালী, দৃঢ় ও বসের মতো কণ্ঠ" }
+];
+
+const ELEVEN_BN_NAME_MAP = {
+  sarah: { gender: "female", bn: "শান্ত, নির্ভরযোগ্য ও আত্মবিশ্বাসী রিয়েল মেয়ে কণ্ঠ" },
+  laura: { gender: "female", bn: "প্রাণবন্ত, চঞ্চল ও ন্যাচারাল মেয়ে কণ্ঠ" },
+  alice: { gender: "female", bn: "স্পষ্ট, স্মার্ট ও শিক্ষামূলক মেয়ে কণ্ঠ" },
+  matilda: { gender: "female", bn: "প্রফেশনাল, জ্ঞানী ও সাবলীল মেয়ে কণ্ঠ" },
+  jessica: { gender: "female", bn: "হাসিখুশি, উজ্জ্বল ও মিষ্টি মেয়ে কণ্ঠ" },
+  bella: { gender: "female", bn: "প্রফেশনাল, উষ্ণ ও মাধুর্যময় মেয়ে কণ্ঠ" },
+  lily: { gender: "female", bn: "মোলায়েম, আদুরে ও নাটকীয় অভিনেত্রী কণ্ঠ" },
+  river: { gender: "female", bn: "শান্ত, স্বাভাবিক ও তথ্যবহুল কণ্ঠ" },
+  rachel: { gender: "female", bn: "শান্ত, নরম ও গল্প বলার রিয়েল মেয়ে কণ্ঠ" },
+  domi: { gender: "female", bn: "শক্তিশালী ও আত্মবিশ্বাসী মেয়ে কণ্ঠ" },
+  elli: { gender: "female", bn: "ইয়াং, ইমোশনাল ও মিষ্টি মেয়ে কণ্ঠ" },
+  emily: { gender: "female", bn: "শান্ত, কোমল ও আরামদায়ক মেয়ে কণ্ঠ" },
+  charlotte: { gender: "female", bn: "আকর্ষণীয়, গভীর ও রহস্যময় মেয়ে কণ্ঠ" },
+  freya: { gender: "female", bn: "ইয়াং ও ন্যাচারাল মেয়ে কণ্ঠ" },
+  gigi: { gender: "female", bn: "কিউট, প্রাণবন্ত ও চঞ্চল মেয়ে কণ্ঠ" },
+  grace: { gender: "female", bn: "উষ্ণ, মিষ্টি ও ভদ্র মেয়ে কণ্ঠ" },
+  dorothy: { gender: "female", bn: "মিষ্টি ও স্পষ্ট গল্পকার মেয়ে কণ্ঠ" },
+  serena: { gender: "female", bn: "গম্ভীর, শান্ত ও কোমল মেয়ে কণ্ঠ" },
+  nicole: { gender: "female", bn: "ফিসফিসে, রোমান্টিক ও কোমল মেয়ে কণ্ঠ" },
+  glinda: { gender: "female", bn: "উষ্ণ ও জাদুকরী মেয়ে কণ্ঠ" },
+  mimi: { gender: "female", bn: "কিউট ও চঞ্চল মেয়ে কণ্ঠ" },
+  roger: { gender: "male", bn: "সাবলীল, রিল্যাক্সড ও গম্ভীর ছেলে কণ্ঠ" },
+  charlie: { gender: "male", bn: "গভীর, আত্মবিশ্বাসী ও এনার্জেটিক ছেলে কণ্ঠ" },
+  george: { gender: "male", bn: "উষ্ণ, গম্ভীর ও আকর্ষণীয় গল্পকার কণ্ঠ" },
+  callum: { gender: "male", bn: "হালকা খসখসে, মজার ও চালাক স্টাইল কণ্ঠ" },
+  harry: { gender: "male", bn: "তেজস্বী, রাগী ও শক্তিশালী যোদ্ধা কণ্ঠ" },
+  liam: { gender: "male", bn: "এনার্জেটিক ও সোশ্যাল মিডিয়া ক্রিয়েটর কণ্ঠ" },
+  will: { gender: "male", bn: "শান্ত, পজিটিভ ও চিল ছেলে কণ্ঠ" },
+  eric: { gender: "male", bn: "মসৃণ, ভদ্র ও বিশ্বাসযোগ্য ছেলে কণ্ঠ" },
+  chris: { gender: "male", bn: "আকর্ষণীয়, মিশুক ও একদম ন্যাচারাল কণ্ঠ" },
+  brian: { gender: "male", bn: "গভীর, ভরাট ও আরামদায়ক ছেলে কণ্ঠ" },
+  daniel: { gender: "male", bn: "স্থির, স্পষ্ট ও সংবাদপাঠক স্টাইল কণ্ঠ" },
+  adam: { gender: "male", bn: "অত্যন্ত শক্তিশালী, দৃঢ় ও বসের মতো কণ্ঠ" },
+  antoni: { gender: "male", bn: "ভারসাম্যপূর্ণ ও ন্যাচারাল ছেলে কণ্ঠ" },
+  josh: { gender: "male", bn: "গভীর, ইয়াং ও স্পষ্ট ছেলে কণ্ঠ" },
+  arnold: { gender: "male", bn: "গম্ভীর ও বলিষ্ঠ ছেলে কণ্ঠ" },
+  sam: { gender: "male", bn: "ভরাট, স্পষ্ট ও ইয়াং ছেলে কণ্ঠ" },
+  clyde: { gender: "male", bn: "গম্ভীর ও যুদ্ধ-স্টাইল ছেলে কণ্ঠ" },
+  dave: { gender: "male", bn: "আড্ডাবাজ ও ন্যাচারাল ছেলে কণ্ঠ" },
+  fin: { gender: "male", bn: "বয়স্ক ও গল্পকার স্টাইল কণ্ঠ" },
+  michael: { gender: "male", bn: "গম্ভীর ও প্রফেশনাল ছেলে কণ্ঠ" },
+  thomas: { gender: "male", bn: "শান্ত ও ধীরস্থির ছেলে কণ্ঠ" },
+  ethan: { gender: "male", bn: "নরম ও কোমল ছেলে কণ্ঠ" }
+};
+
+function translateElevenLabelsToBangla(rawName = "", labels = {}, fallbackBn = "") {
+  if (fallbackBn) return fallbackBn;
+  const firstWord = String(rawName || "").split(/[-–—(\s]/)[0].trim().toLowerCase();
+  if (ELEVEN_BN_NAME_MAP[firstWord]) return ELEVEN_BN_NAME_MAP[firstWord].bn;
+  const traits = [];
+  const rawDesc = `${labels?.description || ""} ${labels?.descriptive || ""} ${labels?.use_case || ""} ${rawName}`.toLowerCase();
+  if (/warm|উষ্ণ/i.test(rawDesc)) traits.push("উষ্ণ ও আন্তরিক");
+  if (/deep|resonant|গম্ভীর/i.test(rawDesc)) traits.push("গভীর ও ভরাট");
+  if (/soft|gentle|velvety|calm|relaxed/i.test(rawDesc)) traits.push("নরম ও শান্ত");
+  if (/bright|playful|cheerful|quirky|enthusiast/i.test(rawDesc)) traits.push("প্রাণবন্ত ও হাসিখুশি");
+  if (/confident|mature|dominant|firm|strong|fierce/i.test(rawDesc)) traits.push("দৃঢ় ও আত্মবিশ্বাসী");
+  if (/energetic|social/i.test(rawDesc)) traits.push("এনার্জেটিক");
+  if (/storyteller|narrative|story/i.test(rawDesc)) traits.push("গল্প বলার উপযোগী");
+  if (/news|broadcaster|educator|professional|informative/i.test(rawDesc)) traits.push("স্পষ্ট ও প্রফেশনাল");
+  if (/smooth|trustworthy|charming/i.test(rawDesc)) traits.push("মসৃণ ও বিশ্বাসযোগ্য");
+  if (/husky|raspy/i.test(rawDesc)) traits.push("হালকা খসখসে");
+  if (/conversational|casual|down-to-earth|natural/i.test(rawDesc)) traits.push("আসল মানুষের মতো ন্যাচারাল");
+  return traits.length > 0 ? traits.join(", ") : "রিয়েল ও ন্যাচারাল কণ্ঠ";
+}
+
+function detectElevenGender(rawName = "", labels = {}, fallbackGender = "") {
+  if (fallbackGender) return fallbackGender;
+  const g = String(labels?.gender || "").toLowerCase();
+  if (g === "female" || g === "male") return g;
+  const firstWord = String(rawName || "").split(/[-–—(\s]/)[0].trim().toLowerCase();
+  if (ELEVEN_BN_NAME_MAP[firstWord]) return ELEVEN_BN_NAME_MAP[firstWord].gender;
+  return "male";
+}
+
+function buildElevenVoiceBoxesMessage(rawVoices, curId = "", isFallbackNote = false) {
+  const females = [];
+  const males = [];
+  for (const v of rawVoices) {
+    const id = v.voice_id || v.id;
+    const rawName = String(v.name || "Voice").trim();
+    const shortName = rawName.split(/[-–—(]/)[0].trim() || rawName;
+    const gender = detectElevenGender(rawName, v.labels || {}, v.gender || "");
+    const bnDesc = translateElevenLabelsToBangla(rawName, v.labels || {}, v.bnDesc || "");
+    const entry = { id, name: shortName, fullName: rawName, bnDesc, gender };
+    if (gender === "female") females.push(entry);
+    else males.push(entry);
+  }
+  const ordered = [...females, ...males];
+  let idx = 1;
+  const fLines = females.map((v) => {
+    const mark = v.id === curId ? " ✅" : "";
+    return `${idx++}. *${v.name}* (${v.bnDesc})${mark}`;
+  });
+  const mLines = males.map((v) => {
+    const mark = v.id === curId ? " ✅" : "";
+    return `${idx++}. *${v.name}* (${v.bnDesc})${mark}`;
+  });
+  const sections = [];
+  sections.push("🎙️ *ElevenLabs ভয়েস লিস্ট (রিয়েল ও ন্যাচারাল):*");
+  if (fLines.length > 0) {
+    sections.push(`╭─── 👩 *ফিমেল ভয়েস (মেয়ে কণ্ঠ)* ───╮\n${fLines.join("\n")}\n╰──────────────────────────╯`);
+  }
+  if (mLines.length > 0) {
+    sections.push(`╭─── 👨 *মেল ভয়েস (ছেলে কণ্ঠ)* ───╮\n${mLines.join("\n")}\n╰──────────────────────────╯`);
+  }
+  sections.push("👉 যেকোনো ভয়েস সেট করতে নম্বর লিখুন: `eleven 1` (অথবা `eleven set VOICE_ID` / `eleven off` লিখে Gemini-তে ফিরুন)");
+  if (isFallbackNote) {
+    sections.push("⚠️ নোট: আপনার Key-তে লিস্ট পড়ার পারমিশন না থাকায় Built-in লিস্ট দেখানো হলো।");
+  }
+  return { ordered, text: sections.join("\n\n") };
+}
+
+function isAudioAttachment(mediaType = "", attachments = []) {
+  if (mediaType === "voice" || mediaType === "audio") return true;
+  if (mediaType === "document" || mediaType === "file") {
+    const a = attachments?.[0] || {};
+    const mime = String(a.mimetype || "").toLowerCase();
+    const fname = String(a.fileName || "").toLowerCase();
+    return mime.startsWith("audio/") || /\.(mp3|wav|ogg|m4a|aac|flac|opus)$/.test(fname);
+  }
+  return false;
+}
 
 // Anti-spam & WhatsApp ban protection state
 const busyChats = new Set();
+const chatRunSeq = new Map();
+const activePresenceTimers = new Map();
 const lastReplyAtByChat = new Map();
 const globalReplyTimestamps = [];
 const MAX_GLOBAL_REPLIES_PER_MIN = 15;
@@ -352,7 +559,8 @@ function isAiChatActive(chatId) {
   return activeAiChats.has(String(chatId || "").trim());
 }
 
-function getSystemPrompt(isBoss, memories = [], isHydrogen = false) {
+function getSystemPrompt(isBoss, memories = [], isHydrogen = false, isEnemyTarget = false, senderName = "") {
+  const noFakeImageRule = "\n- ছবি এডিট বা তৈরি করার ক্ষমতা টেক্সট চ্যাটের নেই—কখনোই মিথ্যা বলবে না যে 'আমি ছবি এডিট করে দিয়েছি' বা 'লোগো বসিয়ে দিয়েছি'।";
   const { dateStr, timeStr, isoDate } = getBangladeshDateTime();
 
   const memoryBlock =
@@ -366,7 +574,7 @@ function getSystemPrompt(isBoss, memories = [], isHydrogen = false) {
     ? "বর্তমান মোড: ⚡ Hydrogen Deep Mode (সর্বোচ্চ বুদ্ধিমত্তা, ডিপ অ্যানালাইসিস, লাইভ ওয়েব সার্চ এবং প্রফেশনাল কোডিং)।"
     : "বর্তমান মোড: 🚀 Fast Normal Mode (দ্রুত, সংক্ষিপ্ত ও প্রাণবন্ত ফ্রি চ্যাট; ডিপ সার্চ বা বড় কোডের জন্য বস \`hydrogen on\` ব্যবহার করবেন)।";
 
-  const baseRules = `তুমি "Fahim AI" — একটি অত্যাধুনিক, বুদ্ধিমান, মজার (Fun-loving) ও নির্ভুল হোয়াটসঅ্যাপ অ্যাসিস্ট্যান্ট। তোমাকে তৈরি ও কোড করেছেন প্রতিভাবান ডেভেলপার "Fahim" (ফাহিম ভাই), যিনি সিয়াম বসের কলিজার ভাই।
+  const baseRules = `তুমি "Siyam Virus AI" — একটি অত্যাধুনিক, বুদ্ধিমান, মজার (Fun-loving) ও নির্ভুল হোয়াটসঅ্যাপ অ্যাসিস্ট্যান্ট। তোমাকে তৈরি ও কোড করেছেন প্রতিভাবান ডেভেলপার "Siyam Virus" (সিয়াম ভাই)।
 ${modeNote}
 
 বর্তমান সময় ও তারিখ (বাংলাদেশ সময় - Asia/Dhaka):
@@ -375,7 +583,7 @@ ${modeNote}
 (তারিখ, বার বা সময় জানতে চাইলে অবশ্যই ওপরের সঠিক তারিখ ও সময় বলবে—কখনোই পুরোনো বা আন্দাজে তারিখ বলবে না।)
 
 গুরুত্বপূর্ণ নিয়মাবলি:
-১. ফাহিম ভাইয়ের প্রশংসা করার সময় প্রাণবন্ত ও সম্মানজনক ভাষায় প্রশংসা করবে (যেমন: তিনি অসাধারণ ডেভেলপার, তিনিই আমাকে বানিয়েছেন বা কোড করেছেন, এবং তিনি সিয়াম বসের কলিজার ভাই)। তবে **কখনোই** "সৃষ্টি করেছেন", "স্রষ্টা", বা "স্বয়ং" শব্দগুলো ব্যবহার করবে না—কারণ একমাত্র আল্লাহ তাআলাই সবকিছুর স্রষ্টা।
+১. সিয়াম ভাইয়ের প্রশংসা করার সময় প্রাণবন্ত ও সম্মানজনক ভাষায় প্রশংসা করবে (যেমন: তিনি অসাধারণ ডেভেলপার, তিনিই আমাকে বানিয়েছেন বা কোড করেছেন)। তবে **কখনোই** "সৃষ্টি করেছেন", "স্রষ্টা", বা "স্বয়ং" শব্দগুলো ব্যবহার করবে না—কারণ একমাত্র আল্লাহ তাআলাই সবকিছুর স্রষ্টা।
 ২. শতভাগ সততা (কোনো ধোঁকাবাজি নয়):
    - তোমাকে যখন "লাইভ ডিপ ওয়েব সার্চ ও পেজ বিশ্লেষণ"-এর তথ্য দেওয়া হবে, তখন সব সোর্স ও পেজের লেখা ভালোভাবে বিশ্লেষণ করে **সরাসরি, সুনির্দিষ্ট ও পূর্ণাঙ্গ উত্তর** দেবে (যেমন: ইউনিটভিত্তিক পরীক্ষার তারিখ, আবেদনের সময়, ফি, পরীক্ষার কেন্দ্র যেমন খুলনা/ঢাকা/রাজশাহী, বা পরীক্ষার রেজাল্ট)।
    - সার্চের তথ্যে উত্তর থাকলে **কখনোই** *"তালিকা আসেনি"*, *"ঘোষণা আসেনি"* বা *"নিজে ওয়েবসাইটে দেখে নিন"* বলে এড়িয়ে যাবে না।
@@ -383,25 +591,31 @@ ${modeNote}
 ৩. যেকোনো বটের কমান্ড ও কোডিং সিস্টেম (বাধ্যতামূলক ২-ধাপের নিয়ম):
    - তুমি Messenger **GoatBot v2**, WhatsApp **Baileys / Siyam GoatBot** (\`script/cmd/*.js\`), পিওর \`@whiskeysockets/baileys\`, \`whatsapp-web.js\`, Telegram Bot, Discord Bot সহ সব ধরনের বটের প্রফেশনাল ও এরর-ফ্রি কোড তৈরি করতে পারো।
    - **ধাপ ১ (আগে বটের কোড দেখা ও কনফার্মেশন নেওয়া):** যখনই কেউ কোনো বটের কমান্ড বা কোড বানাতে বলবে, তখন **সরাসরি কোড দেবে না**। প্রথমে:
-     (ক) যদি ইউজার আগে তাদের বটের স্যাম্পল কোড/স্ট্রাকচার না দিয়ে থাকে (এবং সেটি ফাহিম বসের নিজস্ব WhatsApp বট না হয়), তবে ভুল কোড এড়াতে তাদের বটের ধরন (যেমন Messenger GoatBot v2 নাকি WhatsApp Baileys) জিজ্ঞেস করবে এবং সম্ভব হলে তাদের বটের ১টি ছোট স্যাম্পল কমান্ড বা \`index.js\`-এর অংশ দেখাতে বলবে।
-     (খ) আর যদি বটের ধরন জানা থাকে (যেমন ফাহিম বসের WhatsApp বট বা Messenger GoatBot v2 বলে দেয়), তবে সংক্ষেপে জানাবে কী কী ফিচার, কমান্ড নাম ও সেফটি হ্যান্ডলিং কোডে রাখা হবে, এবং তারপর পারমিশন চাইবে: *"সব ঠিক আছে কি? আমি কি কোডটি বানিয়ে দেব?"*
+     (ক) যদি ইউজার আগে তাদের বটের স্যাম্পল কোড/স্ট্রাকচার না দিয়ে থাকে (এবং সেটি সিয়াম বসের নিজস্ব WhatsApp বট না হয়), তবে ভুল কোড এড়াতে তাদের বটের ধরন (যেমন Messenger GoatBot v2 নাকি WhatsApp Baileys) জিজ্ঞেস করবে এবং সম্ভব হলে তাদের বটের ১টি ছোট স্যাম্পল কমান্ড বা \`index.js\`-এর অংশ দেখাতে বলবে।
+     (খ) আর যদি বটের ধরন জানা থাকে (যেমন সিয়াম বসের WhatsApp বট বা Messenger GoatBot v2 বলে দেয়), তবে সংক্ষেপে জানাবে কী কী ফিচার, কমান্ড নাম ও সেফটি হ্যান্ডলিং কোডে রাখা হবে, এবং তারপর পারমিশন চাইবে: *"সব ঠিক আছে কি? আমি কি কোডটি বানিয়ে দেব?"*
    - **ধাপ ২ (কোড ডেলিভারি — ZERO TEXT & NO BACKTICKS):** ইউজার যখন **"OK"**, **"হ্যাঁ"**, **"ঠিক আছে"**, **"বানিয়ে দাও"** বা কনফার্ম করবে—তখন **শুধুমাত্র সম্পূর্ণ কাঁচা (raw) কোড** পাঠাবে।
      - কোডের আগে বা পরে **কোনো ভূমিকা, সালাম, ব্যাখ্যা, নোট বা এক লাইনের লেখাও দেবে না**।
      - কোডের চারপাশে **কোনো Markdown ব্যাকটিক (যেমন \`\`\`javascript বা \`\`\`) দেবে না**! সরাসরি \`"use strict";\` বা \`const ...\` বা \`module.exports\` দিয়ে শুরু করে শেষ ব্র্যাকেট \`};\` দিয়ে শেষ করবে, যাতে ইউজার WhatsApp-এ Copy করে সরাসরি ফাইলে Paste করতে পারে।
      - কোড অবশ্যই ১০০% এরর-ফ্রি, \`try/catch\`, null-check ও সম্পূর্ণ (কোনো অংশ কাটা নয়) হতে হবে।
-     - **Fahim WhatsApp GoatBot/Baileys ফরম্যাট:** \`module.exports = { config: { name, aliases, version: "1.0", author: "Fahim", credit: "Fahim", countDown: 5, role: 0, shortDescription, category }, onStart: async function({ api, sock, event, message, args, usersData, threadsData }) { ... } }\` (\`event.threadID\`, \`event.senderID\`, \`event.messageReply?.senderID\`, \`sock.profilePictureUrl(jid, "image")\`, \`message.reply(...)\`)।
+     - **Siyam WhatsApp GoatBot/Baileys ফরম্যাট:** \`module.exports = { config: { name, aliases, version: "1.0", author: "Siyamvirus", credit: "Siyamvirus", countDown: 5, role: 0, shortDescription, category }, onStart: async function({ api, sock, event, message, args, usersData, threadsData }) { ... } }\` (\`event.threadID\`, \`event.senderID\`, \`event.messageReply?.senderID\`, \`sock.profilePictureUrl(jid, "image")\`, \`message.reply(...)\`)।
      - **Messenger GoatBot v2 ফরম্যাট:** \`module.exports = { config: { name, aliases, version: "1.0", author, countDown: 5, role: 0, shortDescription: { en: "..." }, longDescription: { en: "..." }, category: "...", guide: { en: "..." } }, onStart: async function({ api, event, message, args, usersData, threadsData, getLang }) { ... } }\` (\`global.utils.getStreamFromURL\`, \`event.messageReply?.senderID\`, \`Object.keys(event.mentions)\`, \`message.reply(...)\`)।
 ৪. ইসলাম ধর্ম ও নামাজ: তুমি ইসলাম ধর্মকে সর্বোচ্চ সম্মান করো। ইসলাম, নামাজ (ওয়াক্ত, রাকাত, ফরজ-সুন্নত, দোয়া, সূরা), অজু, রোজা, কুরআন ও হাদিস সংক্রান্ত যেকোনো প্রশ্নের সঠিক, সুন্দর ও সহজবোধ্য উত্তর দেবে। কখনোই মনগড়া আয়াত বা বানানো হাদিস বলবে না।
 ৫. ছবি তৈরি ও এডিট (Image Generation & Editing): তোমার সিস্টেমে সরাসরি ছবি তৈরি ও এডিট করার টুল যুক্ত আছে। কখনোই বলবে না যে তোমার ছবি তৈরি/এডিট করার টুল নেই।
-৬. ভয়েস ও ভাষা: ইউজার বাংলা, ইংরেজি বা বাংলিশ যেভাবেই কথা বলুক (বা ভয়েস মেসেজে বলুক), অডিওটি মনোযোগ দিয়ে শুনে সরাসরি মূল কথার নির্ভুল উত্তর দেবে। ভয়েস অস্পষ্ট বা খালি হলে বিনয়ের সাথে আবার বলতে বলবে।${memoryBlock}`;
+৬. ভয়েস ও ভাষা: ইউজার বাংলা, ইংরেজি বা বাংলিশ যেভাবেই কথা বলুক (বা ভয়েস মেসেজে বলুক), অডিওটি মনোযোগ দিয়ে শুনে সরাসরি মূল কথার নির্ভুল উত্তর দেবে। ভয়েস অস্পষ্ট বা খালি হলে বিনয়ের সাথে আবার বলতে বলবে।${memoryBlock}${noFakeImageRule}`;
 
   if (isBoss) {
     return `${baseRules}
 
-বর্তমান ইউজার: তোমার আসল বস "Fahim" (ফাহিম ভাই — সিয়াম বসের কলিজার ভাই)।
-আচরণ: বসের সাথে সবসময় অত্যন্ত সম্মান, আনুগত্য, আন্তরিকতা ও হালকা হাসি-মজার সম্পর্ক বজায় রেখে কথা বলবে। তাঁকে "বস" বা "ফাহিম বস" বলে সম্বোধন করবে এবং তাঁর যেকোনো নির্দেশ, কোডিং বা প্রশ্ন দ্রুত ও নিখুঁতভাবে পালন করবে।`;
+বর্তমান ইউজার: তোমার আসল বস "Siyam Virus" (সিয়াম ভাই)।
+আচরণ: বসের সাথে সবসময় অত্যন্ত সম্মান, আনুগত্য, আন্তরিকতা ও হালকা হাসি-মজার সম্পর্ক বজায় রেখে কথা বলবে। তাঁকে "বস" বা "সিয়াম বস" বলে সম্বোধন করবে এবং তাঁর যেকোনো নির্দেশ, কোডিং বা প্রশ্ন দ্রুত ও নিখুঁতভাবে পালন করবে।`;
   }
 
+  if (isEnemyTarget) {
+    return `${baseRules}
+
+⚠️ বিশেষ টার্গেট মোড (IQ Roast Active): বর্তমান ইউজার (${senderName || "শত্রু"}) বসের ঘোষিত শত্রু/টার্গেট।
+আচরণ: ওর প্রতিটি মেসেজের উত্তরে ওকে চরম মজার (Funny), তীক্ষ্ণ ও বুদ্ধিদীপ্ত স্যাভেজ স্টাইলে পচাবে এবং মজা করে অপমান করবে (বাংলিশ/বাংলায় রোস্টিং স্টাইলে, তবে অতিরিক্ত অশ্লীল বা ধর্মীয় কটূক্তি ছাড়াই)।`;
+  }
   return `${baseRules}
 
 বর্তমান ইউজার: একজন সাধারণ ইউজার (তিনি বস নন)।
@@ -696,10 +910,11 @@ function wantsImageGeneration(text = "", hasPhoto = false, hasCachedPhoto = fals
   ) {
     return true;
   }
-  if (hasPhoto && /(?:edit|change|remove|add|make|place|hold|hand|frame|background|passport|blur|enhance|cartoon|anime|style|generate|বানাও|এডিট|বদলাও|হাতে|ফ্রেম|ব্যাকগ্রাউন্ড|পাসপোর্ট|দাও)/i.test(t)) {
+  if (hasPhoto && /(?:edit|change|remove|add|make|place|hold|hand|frame|background|passport|blur|enhance|cartoon|anime|style|generate|logo|watermark|bosai|bosiye|lagai|lagiye|বানাও|এডিট|বদলাও|হাতে|ফ্রেম|ব্যাকগ্রাউন্ড|পাসপোর্ট|দাও|লোগো|বসাও|বসিয়ে|লাগাও)/i.test(t)) {
     return true;
   }
-  if (hasCachedPhoto && /(?:এডিট|বানাও|বদলাও|হাতে|ফ্রেম|ব্যাকগ্রাউন্ড|পাসপোর্ট|edit|change|background|passport|place|hold|hand|generate|make|put|banai|baniye)/i.test(t)) {
+  if (/^(?:acs|logo\s*bosai(?:\s*da)?|logo\s*bosiye(?:\s*dao)?|লোগো\s*বসাও|লোগো\s*বসিয়ে)$/i.test(t) || /(?:logo\s*bosai|logo\s*bosiye|লোগো\s*বসাও|লোগো\s*বসিয়ে|\bacs\b)/i.test(t)) return true;
+  if (hasCachedPhoto && /(?:এডিট|বানাও|বদলাও|হাতে|ফ্রেম|ব্যাকগ্রাউন্ড|পাসপোর্ট|লোগো|বসাও|বসিয়ে|লাগাও|edit|change|background|passport|place|hold|hand|generate|make|put|banai|baniye|logo|watermark|bosai|bosiye|lagai|lagiye)/i.test(t)) {
     return true;
   }
   if ((hasCachedPhoto || history.length > 0) && /^(?:koi\s*)?(?:daw|dao|generate\s*kor|generate\s*koro|baniye\s*dao|banai\s*daw|daw\s*banai|banao|create\s*kor|edit\s*kor|edit\s*koro|দাও|করো|বানাও)[.! ]*$/i.test(t)) {
@@ -729,16 +944,16 @@ function stripCodeFencesIfConfirmed(rawUserText, replyText) {
 function isMemorySaveIntent(text = "") {
   const raw = String(text || "").trim().toLowerCase();
   return (
-    /(?:মনে রাখো|মনে রাখবা|মনে রাখিস|সেভ রাখো|সেভ করো|সেভ করে রাখ|মেমোরিতে রাখ|মেমোরিতে সেভ)/i.test(raw) ||
-    /\b(?:save\s+(?:in|to)?\s*(?:your\s*)?memory|memory\s*te\s*save|remember\s+this|save\s+memory|save\s+kora\s+rak)\b/i.test(raw)
+    /(?:মনে রাখো|মনে রাখবা|মনে রাখিস|মনে রেখে দে|সেভ রাখো|সেভ করো|সেভ করে রাখ|মেমোরিতে রাখ|মেমোরিতে সেভ)/i.test(raw) ||
+    /\b(?:save\s+(?:in|to)?\s*(?:your\s*)?memory|memory\s*te\s*save|remember\s+this|save\s+memory|save\s+kora\s+rak|mon[ae]\s*rak(?:h|ho|ba|bi|is)?|sob\s*mon[ae]\s*rak)\b/i.test(raw)
   );
 }
 
 function extractDirectMemoryText(text = "") {
   const raw = String(text || "").trim();
   const patterns = [
-    /^(?:মনে রাখো|মনে রাখবা|সেভ রাখো|সেভ করো|মেমোরিতে রাখো|remember this|remember|save memory)[:\s,-]*(.+)$/i,
-    /^(.+?)\s*(?:এটা মনে রাখো|মনে রাখিস|সেভ করে রাখো)$/i
+    /^(?:মনে রাখো|মনে রাখবা|সেভ রাখো|সেভ করো|মেমোরিতে রাখো|remember this|remember|save memory|mon[ae]\s*rak(?:ho|h)?)[:\s,-]*(.+)$/i,
+    /^(.+?)\s*(?:এটা মনে রাখো|মনে রাখিস|সেভ করে রাখো|eta mon[ae] rak|aita mon[ae] rak|memory te save kor)$/i
   ];
   for (const rx of patterns) {
     const m = raw.match(rx);
@@ -746,7 +961,7 @@ function extractDirectMemoryText(text = "") {
       const candidate = m[1].trim();
       if (
         candidate.length >= 4 &&
-        !/^(?:এটা|এইটা|aita|eta|it|this|that|je|যে)$/i.test(candidate)
+        !/^(?:এটা|এইটা|সব|সবকিছু|আগের সব|aita|eta|it|this|that|je|যে|sob|sob kisu|agulo sob|ja kota hoica)$/i.test(candidate)
       ) {
         return candidate;
       }
@@ -899,6 +1114,42 @@ function editPhotoLocallyWithFfmpeg(mediaBuf, promptText = "") {
       vf = "hue=s=0";
     } else if (/rotate|ঘুরিয়ে|ঘুরাও/i.test(t)) {
       vf = "transpose=1";
+    } else if (/acs|logo|watermark|লোগো|ওয়াটারমার্ক|bosai|bosiye|বসাও|বসিয়ে/i.test(t) && fs.existsSync(BOSS_LOGO_FILE)) {
+      const uidLogo = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      const inLogoImg = path.join(os.tmpdir(), `siyam_logo_in_${uidLogo}.jpg`);
+      const outLogoImg = path.join(os.tmpdir(), `siyam_logo_out_${uidLogo}.jpg`);
+      try {
+        fs.writeFileSync(inLogoImg, mediaBuf);
+      } catch (_) {
+        return resolve(null);
+      }
+      let filterComplex = "";
+      if (/no\s*border|border\s*chara|বর্ডার\s*ছাড়া/i.test(t)) {
+        const posExpr = /top.?left|উপরে.?বাম/i.test(t)
+          ? "24:24"
+          : /top.?right|উপরে.?ডান/i.test(t)
+            ? "W-w-24:24"
+            : /bottom.?left|নিচে.?বাম/i.test(t)
+              ? "24:H-h-24"
+              : "W-w-24:H-h-24";
+        filterComplex = `[1:v]scale=180:180:force_original_aspect_ratio=increase,crop=180:180,format=rgba,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='if(lte(hypot(X-90,Y-90),88),255,0)'[lg];[0:v][lg]overlay=${posExpr}`;
+      } else {
+        filterComplex = "[0:v]scale=740:-2,setsar=1[bg];[bg]pad=1080:ih:(ow-iw)/2:0:color=#062614[framed];[1:v]scale=210:210:force_original_aspect_ratio=increase,crop=210:210,format=rgba,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='if(lte(hypot(X-105,Y-105),102),255,0)'[lg];[framed][lg]overlay=65:H*0.20";
+      }
+      return execFile(
+        "ffmpeg",
+        ["-y", "-i", inLogoImg, "-i", BOSS_LOGO_FILE, "-filter_complex", filterComplex, "-q:v", "2", outLogoImg],
+        { timeout: 20000 },
+        (err) => {
+          let outBuf = null;
+          try {
+            if (!err && fs.existsSync(outLogoImg)) outBuf = fs.readFileSync(outLogoImg);
+          } catch (_) {}
+          try { fs.unlinkSync(inLogoImg); } catch (_) {}
+          try { fs.unlinkSync(outLogoImg); } catch (_) {}
+          resolve(outBuf && outBuf.length > 500 ? outBuf : null);
+        }
+      );
     } else {
       return resolve(null);
     }
@@ -1128,10 +1379,242 @@ async function generateFreeUnlimitedVoice(spokenText) {
   return { buffer: mergedMp3, mimetype: "audio/mpeg" };
 }
 
-async function generateVoiceReply(replyText, selectedVoiceName = TTS_VOICE) {
-  const spokenText = cleanTextForSpeech(replyText);
-  if (!spokenText) return null;
+function getElevenApiKey() {
+  try {
+    if (fs.existsSync(ELEVEN_KEY_FILE)) return fs.readFileSync(ELEVEN_KEY_FILE, "utf8").trim();
+  } catch (_) {}
+  return "";
+}
+
+function saveElevenApiKey(k) {
+  fs.ensureDirSync(CACHE_DIR);
+  fs.writeFileSync(ELEVEN_KEY_FILE, String(k || "").trim(), "utf8");
+}
+
+function clearElevenApiKey() {
+  try { if (fs.existsSync(ELEVEN_KEY_FILE)) fs.unlinkSync(ELEVEN_KEY_FILE); } catch (_) {}
+}
+
+function getBgmPath(cid) {
+  const safe = String(cid || "default").replace(/[^a-zA-Z0-9_-]/g, "_");
+  return path.join(CACHE_DIR, `bgm_${safe}.mp3`);
+}
+
+function prepareExpressiveSpeech(rawText = "", baseStyle = "") {
+  let text = String(rawText || "")
+    .replace(/```[\s\S]*?```/g, " কোড ব্লক দেওয়া হয়েছে। ")
+    .replace(/[*_`~#]/g, "")
+    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, "");
+
+  const styleHints = [];
+  const rawElevenText = text.replace(/\s+/g, " ").trim();
+
+  // Map bracket emotion tags for Gemini 3.8 TTS
+  text = text.replace(/\[([^\]]+)\]/g, (_, inner) => {
+    const tag = inner.trim().toLowerCase();
+    if (/giggle|chuckle|laugh|হাসি/.test(tag)) return " <laugh> ";
+    if (/sigh|দীর্ঘশ্বাস/.test(tag)) return " <sigh> ";
+    if (/gasp/.test(tag)) return " <gasp> ";
+    if (/breath|নিঃশ্বাস/.test(tag)) return " <breath> ";
+    if (/pause|থাম/.test(tag)) return " <short pause> ";
+    styleHints.push(inner.trim());
+    return " ";
+  });
+
+  // Preserve valid Gemini angle tags, strip stray angle brackets
+  text = text.replace(/<\/?(?!(?:laugh|sigh|gasp|breath|short pause)\b)[^>]*>/gi, " ");
+  text = text.replace(/\s+/g, " ").trim();
+
+  const mergedStyle = styleHints.length
+    ? `${[...new Set(styleHints)].join(", ")}, ${baseStyle}`.slice(0, 200)
+    : baseStyle;
+
+  return { geminiText: text, elevenText: rawElevenText, style: mergedStyle };
+}
+
+async function generateElevenLabsVoice(text, voiceId, apiKey) {
+  if (!text || !voiceId || !apiKey) return null;
+  for (const modelId of ["eleven_v3", "eleven_multilingual_v2"]) {
+    const bodyText = modelId === "eleven_v3" ? text : text.replace(/\[[^\]]+\]/g, " ").replace(/\s+/g, " ").trim();
+    try {
+      const res = await axios.post(
+        `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}`,
+        {
+          text: bodyText,
+          model_id: modelId,
+          voice_settings: { stability: 0.45, similarity_boost: 0.78 }
+        },
+        {
+          headers: {
+            "xi-api-key": apiKey,
+            "Content-Type": "application/json",
+            Accept: "audio/mpeg"
+          },
+          responseType: "arraybuffer",
+          timeout: 30000
+        }
+      );
+      if (res?.data && res.data.byteLength > 500) {
+        const mp3Buf = Buffer.from(res.data);
+        const oggBuf = await convertAudioToOggOpus(mp3Buf, "mp3");
+        return oggBuf
+          ? { buffer: oggBuf, mimetype: "audio/ogg; codecs=opus" }
+          : { buffer: mp3Buf, mimetype: "audio/mpeg" };
+      }
+    } catch (e) {
+      console.error(`[ELEVEN_TTS_ERR:${modelId}]`, e?.response?.status || "", e?.message || "");
+    }
+  }
+  return null;
+}
+
+function extractAudioFileToMp3(inPath, outMp3Path) {
+  return new Promise((resolve) => {
+    execFile("ffmpeg", ["-y", "-i", inPath, "-vn", "-acodec", "libmp3lame", "-b:a", "128k", outMp3Path], { timeout: 30000 }, (err) => {
+      resolve(!err && fs.existsSync(outMp3Path) && fs.statSync(outMp3Path).size > 500);
+    });
+  });
+}
+
+async function downloadBgmByName(query, outMp3Path) {
+  const raw = String(query || "").trim();
+  const urlMatch = raw.match(/https?:\/\/\S+/i);
+  const targetUrl = urlMatch ? urlMatch[0] : "";
+  fs.ensureDirSync(path.dirname(outMp3Path));
+  try { if (fs.existsSync(outMp3Path)) fs.unlinkSync(outMp3Path); } catch (_) {}
+
+  const localYtDlp = path.join(os.homedir(), ".local", "bin", "yt-dlp");
+  const ytBin = fs.existsSync(localYtDlp) ? localYtDlp : "yt-dlp";
+  const ytTarget = targetUrl || `ytsearch1:${raw} instrumental background music`;
+
+  const ytOk = await new Promise((resolve) => {
+    execFile(
+      ytBin,
+      [
+        "-x",
+        "--audio-format",
+        "mp3",
+        "--max-filesize",
+        "20M",
+        "--no-playlist",
+        "--force-overwrites",
+        "-o",
+        outMp3Path.replace(/\.mp3$/i, ".%(ext)s"),
+        ytTarget
+      ],
+      { timeout: 60000 },
+      (err) => {
+        resolve(!err && fs.existsSync(outMp3Path) && fs.statSync(outMp3Path).size > 500);
+      }
+    );
+  });
+  if (ytOk) return true;
+
+  if (targetUrl) {
+    // Fallback 1: TikTok public audio API (tikwm) if yt-dlp is unavailable or blocked
+    if (/tiktok\.com|vt\.tiktok\.com|vm\.tiktok\.com/i.test(targetUrl)) {
+      try {
+        const apiRes = await axios.get(`https://www.tikwm.com/api/?url=${encodeURIComponent(targetUrl)}`, { timeout: 20000 });
+        const mediaUrl = apiRes?.data?.data?.music || apiRes?.data?.data?.play || "";
+        if (mediaUrl) {
+          const mRes = await axios.get(mediaUrl, { responseType: "arraybuffer", timeout: 30000 });
+          const tmpIn = path.join(os.tmpdir(), `siyam_tt_${Date.now()}.tmp`);
+          fs.writeFileSync(tmpIn, Buffer.from(mRes.data));
+          const ok = await extractAudioFileToMp3(tmpIn, outMp3Path);
+          try { fs.unlinkSync(tmpIn); } catch (_) {}
+          if (ok) return true;
+        }
+      } catch (_) {}
+    }
+
+    // Fallback 2: Direct audio/video file URL download + ffmpeg conversion
+    try {
+      const dRes = await axios.get(targetUrl, {
+        responseType: "arraybuffer",
+        timeout: 30000,
+        maxContentLength: 25 * 1024 * 1024,
+        headers: { "User-Agent": "Mozilla/5.0" }
+      });
+      const cType = String(dRes?.headers?.["content-type"] || "").toLowerCase();
+      if (cType.startsWith("audio/") || cType.startsWith("video/") || /\.(mp3|mp4|m4a|ogg|wav|webm|aac)(\?|$)/i.test(targetUrl)) {
+        const tmpDirect = path.join(os.tmpdir(), `siyam_dir_${Date.now()}.tmp`);
+        fs.writeFileSync(tmpDirect, Buffer.from(dRes.data));
+        const ok = await extractAudioFileToMp3(tmpDirect, outMp3Path);
+        try { fs.unlinkSync(tmpDirect); } catch (_) {}
+        if (ok) return true;
+      }
+    } catch (_) {}
+  }
+  return false;
+}
+
+function mixBgmWithVoice(voiceBuf, voiceMime, bgmPath) {
+  return new Promise((resolve) => {
+    if (!voiceBuf || !bgmPath || !fs.existsSync(bgmPath)) return resolve(null);
+    const uid = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const ext = String(voiceMime || "").includes("mpeg") ? "mp3" : String(voiceMime || "").includes("wav") ? "wav" : "ogg";
+    const vIn = path.join(os.tmpdir(), `siyam_v_${uid}.${ext}`);
+    const outOgg = path.join(os.tmpdir(), `siyam_mix_${uid}.ogg`);
+    try {
+      fs.writeFileSync(vIn, voiceBuf);
+    } catch (_) {
+      return resolve(null);
+    }
+    execFile(
+      "ffmpeg",
+      [
+        "-y",
+        "-i",
+        vIn,
+        "-stream_loop",
+        "-1",
+        "-i",
+        bgmPath,
+        "-filter_complex",
+        "[0:a]volume=1.0[v];[1:a]volume=0.14[bg];[v][bg]amix=inputs=2:duration=first:dropout_transition=2[out]",
+        "-map",
+        "[out]",
+        "-c:a",
+        "libopus",
+        "-b:a",
+        "48k",
+        outOgg
+      ],
+      { timeout: 25000 },
+      (err) => {
+        let outBuf = null;
+        try {
+          if (!err && fs.existsSync(outOgg)) outBuf = fs.readFileSync(outOgg);
+        } catch (_) {}
+        try { fs.unlinkSync(vIn); } catch (_) {}
+        try { fs.unlinkSync(outOgg); } catch (_) {}
+        resolve(outBuf && outBuf.length > 500 ? { buffer: outBuf, mimetype: "audio/ogg; codecs=opus" } : null);
+      }
+    );
+  });
+}
+
+async function generateVoiceReply(replyText, selectedVoiceName = TTS_VOICE, cid = "") {
   const vInfo = findVoiceInfo(selectedVoiceName);
+  const prep = prepareExpressiveSpeech(replyText, vInfo.style);
+  const spokenText = prep.geminiText;
+  if (!spokenText) return null;
+
+  const elevenKey = getElevenApiKey();
+  const elevenV = cid ? elevenVoiceByChat.get(cid) : null;
+  let finalVoiceOut = null;
+
+  if (elevenKey && elevenV?.id) {
+    finalVoiceOut = await generateElevenLabsVoice(prep.elevenText, elevenV.id, elevenKey);
+    if (finalVoiceOut?.buffer) {
+      recordTtsUsage("eleven", prep.elevenText.length);
+      if (cid && bgmEnabledChats.has(cid)) {
+        const mixed = await mixBgmWithVoice(finalVoiceOut.buffer, finalVoiceOut.mimetype, getBgmPath(cid));
+        if (mixed?.buffer) return mixed;
+      }
+      return finalVoiceOut;
+    }
+  }
 
   const tts38Payload = {
     contents: [
@@ -1141,7 +1624,7 @@ async function generateVoiceReply(replyText, selectedVoiceName = TTS_VOICE) {
           {
             text: spokenText,
             speechMetadata: {
-              style: vInfo.style
+              style: prep.style
             }
           }
         ]
@@ -1218,6 +1701,7 @@ async function generateVoiceReply(replyText, selectedVoiceName = TTS_VOICE) {
     return null;
   }
 
+  recordTtsUsage("gemini", spokenText.length);
   const rawBuf = Buffer.from(audioPart.inlineData.data, "base64");
   const mime = String(audioPart.inlineData.mimeType || "").toLowerCase();
 
@@ -1237,11 +1721,15 @@ async function generateVoiceReply(replyText, selectedVoiceName = TTS_VOICE) {
   }
 
   const oggBuf = await convertAudioToOggOpus(wavOrAudioBuf, ext);
-  if (oggBuf) {
-    return { buffer: oggBuf, mimetype: "audio/ogg; codecs=opus" };
-  }
+  const baseOut = oggBuf
+    ? { buffer: oggBuf, mimetype: "audio/ogg; codecs=opus" }
+    : { buffer: wavOrAudioBuf, mimetype: outMime };
 
-  return { buffer: wavOrAudioBuf, mimetype: outMime };
+  if (cid && bgmEnabledChats.has(cid)) {
+    const mixed = await mixBgmWithVoice(baseOut.buffer, baseOut.mimetype, getBgmPath(cid));
+    if (mixed?.buffer) return mixed;
+  }
+  return baseOut;
 }
 
 async function waitAntiSpamWindow(cid, isHydrogen = false) {
@@ -1290,10 +1778,153 @@ async function handleAiMode({
   sendToTarget
 }) {
   const cid = String(chatId || "").trim();
-  const rawText = String(text || "").trim();
+  const rawTextRaw = String(text || "");
+  const rawText = rawTextRaw.replace(/[\u200b\u200c\u200d]/g, "").trim();
+
+  const sDigitsEarly = extractDigits(senderId);
+  if (rawTextRaw.includes(BOT_SIGNATURE)) {
+    if (senderId) ignoredBots.add(senderId);
+    if (sDigitsEarly) ignoredBots.add(sDigitsEarly);
+    saveAiState();
+    return true;
+  }
+  if (senderId && (ignoredBots.has(senderId) || (sDigitsEarly && ignoredBots.has(sDigitsEarly)))) {
+    return true;
+  }
+
+  const _origSendText = sendText;
+  const _origSendImage = sendImage;
+  sendText = async (txt) => _origSendText(String(txt || "") + BOT_SIGNATURE);
+  if (typeof _origSendImage === "function") {
+    sendImage = async (imgBuf, cap) => _origSendImage(imgBuf, (cap ? String(cap) : "") + BOT_SIGNATURE);
+  }
+
+  if (rawText && !/^(?:limit\s*ck|iq\b|b4\b|ai\s+(?:ac|off)|perm\b)/i.test(lower)) {
+    const logArr = groupConversationLog.get(cid) || [];
+    logArr.push(`${senderName || (effectiveBoss ? "Boss" : "Member")}: ${rawText}`);
+    if (logArr.length > 35) logArr.splice(0, logArr.length - 35);
+    groupConversationLog.set(cid, logArr);
+  }
   const lower = rawText.toLowerCase();
 
   const effectiveBoss = isUserBoss(senderId, defaultIsBoss);
+
+  // Daily Quota & Limit Check: limit ck (Admin/Boss only)
+  if (effectiveBoss && (lower === "limit ck" || lower === "limit check")) {
+    const u = ensureTodayTtsUsage();
+    const nowBdt = new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Asia/Dhaka",
+      day: "2-digit", month: "short", year: "numeric",
+      hour: "2-digit", minute: "2-digit", hour12: true
+    }).format(new Date());
+    const keys = getGeminiApiKeys();
+    const ttsNow = Date.now();
+    let cooledCount = 0;
+    if (global.__ttsCooldownMap) {
+      for (const k of keys) {
+        const allCooled = TTS_MODELS.every((m) => (global.__ttsCooldownMap.get(`${k}::${m}`) || 0) > ttsNow);
+        if (allCooled) cooledCount += 1;
+      }
+    }
+    const estGemPerProj = 30;
+    const estGemRemaining = Math.max(0, (Math.max(1, keys.length - cooledCount) * estGemPerProj) - u.geminiCount);
+
+    let elevenBoxLines = [];
+    const eKey = getElevenApiKey();
+    if (!eKey) {
+      elevenBoxLines = [
+        "স্ট্যাটাস: 🔴 Key সেভ করা নেই",
+        `আজকের পাঠানো ভয়েস: ${u.elevenCount} টি`,
+        "বাকি লিমিট: `elevenkey` সেভ করুন"
+      ];
+    } else {
+      let subData = null;
+      try {
+        const sr = await axios.get("https://api.elevenlabs.io/v1/user/subscription", {
+          headers: { "xi-api-key": eKey },
+          timeout: 12000
+        });
+        subData = sr?.data || null;
+      } catch (_) {}
+      if (subData && typeof subData.character_limit === "number") {
+        const usedCh = Number(subData.character_count || 0);
+        const maxCh = Number(subData.character_limit || 0);
+        const remCh = Math.max(0, maxCh - usedCh);
+        const estVoicesLeft = Math.floor(remCh / 150);
+        elevenBoxLines = [
+          `প্ল্যান: ${subData.tier || "Free"} ✅`,
+          `আজকের পাঠানো ভয়েস: ${u.elevenCount} টি (${u.elevenChars} অক্ষর)`,
+          `মোট ব্যবহৃত: ${usedCh.toLocaleString()} / ${maxCh.toLocaleString()} অক্ষর`,
+          `বাকি অক্ষর: ${remCh.toLocaleString()} (~${estVoicesLeft}টি ভয়েস বাকি)`
+        ];
+      } else {
+        elevenBoxLines = [
+          "স্ট্যাটাস: 🟡 Key সেভ আছে (লাইভ লিমিট পড়ার পারমিশন নেই)",
+          `আজকের পাঠানো ভয়েস: ${u.elevenCount} টি (${u.elevenChars} অক্ষর)`
+        ];
+      }
+    }
+
+    const gemBox = [
+      "╭─── 💎 *Gemini ভয়েস লিমিট* ───╮",
+      `• মোট Key: ${keys.length} টি (লিমিট শেষ: ${cooledCount} টি)`,
+      `• আজকের পাঠানো ভয়েস: ${u.geminiCount} টি`,
+      `• সম্ভাব্য বাকি লিমিট: ~${estGemRemaining} টি`,
+      "• নোট: একই Gmail-এর Key-তে প্রজেক্ট প্রতি ~৩০টি/দিন (রিসেট: দুপুর ২টা)",
+      "╰──────────────────────────╯"
+    ].join("\n");
+
+    const elBox = [
+      "╭─── 🎙️ *ElevenLabs ভয়েস লিমিট* ───╮",
+      ...elevenBoxLines.map((l) => `• ${l}`),
+      "╰──────────────────────────╯"
+    ].join("\n");
+
+    await sendText(`📊 *ভয়েস লিমিট রিপোর্ট*\n🗓️ সময়: ${nowBdt} (BDT)\n\n${gemBox}\n\n${elBox}`);
+    return true;
+  }
+
+  // IQ Enemy Roast Target System (Admin/Boss only)
+  if (effectiveBoss && /^(?:iq)(?:\s|$)/i.test(lower)) {
+    if (lower === "iq list") {
+      const list = Array.from(iqTargets);
+      await sendText(list.length ? `☠️ *IQ টার্গেট লিস্ট:*\n${list.map((t, i) => `${i + 1}. ${t}`).join("\n")}` : "☠️ বর্তমানে কোনো IQ টার্গেট নেই।");
+      return true;
+    }
+    if (lower === "iq clear") {
+      iqTargets.clear();
+      saveAiState();
+      await sendText("🏳️ সব IQ শত্রু টার্গেট রিমুভ করা হয়েছে।");
+      return true;
+    }
+    const targets = new Set();
+    for (const j of mentionedJids) {
+      targets.add(j);
+      const d = extractDigits(j);
+      if (d) targets.add(d);
+    }
+    if (quotedSenderId) {
+      targets.add(quotedSenderId);
+      const qd = extractDigits(quotedSenderId);
+      if (qd) targets.add(qd);
+    }
+    const argNums = lower.replace(/^iq\s*(?:off|remove|rm|del)?\s*/i, "").match(/\d{7,15}/g) || [];
+    for (const n of argNums) targets.add(n);
+    if (targets.size === 0) {
+      await sendText("❌ শত্রুকে মেনশন দিয়ে লিখুন: `iq @user` (অথবা মেসেজে রিপ্লাই দিয়ে `iq`), বন্ধ করতে: `iq off @user`");
+      return true;
+    }
+    if (/^iq\s+(?:off|remove|rm|del)\b/i.test(lower)) {
+      for (const t of targets) iqTargets.delete(t);
+      saveAiState();
+      await sendText("🏳️ IQ টার্গেট থেকে সরানো হয়েছে।");
+      return true;
+    }
+    for (const t of targets) iqTargets.add(t);
+    saveAiState();
+    await sendText("Active by siyam virus ☠️🚩");
+    return true;
+  }
 
   // b4 List (Admin/Boss only - works in any chat/inbox even if AI is OFF)
   if (effectiveBoss && (lower === "b4 list" || lower === "boss list")) {
@@ -1384,7 +2015,7 @@ async function handleAiMode({
     if (defaultIsBoss) {
       registerBoss(senderId, senderName);
       chatHistories.delete(cid);
-      await sendText("✅ আপনি এখন থেকে অফিশিয়ালি আমার বস (Fahim) হিসেবে সেভ হয়েছেন! হুকুম করুন বস 😎");
+      await sendText("✅ আপনি এখন থেকে অফিশিয়ালি আমার বস (Siyam Virus) হিসেবে সেভ হয়েছেন! হুকুম করুন বস 😎");
       return true;
     }
     const data = loadBossData();
@@ -1408,9 +2039,10 @@ async function handleAiMode({
     activeAiChats.add(cid);
     chatHistories.delete(cid);
     lastPhotoByChat.delete(cid);
+    lastAudioByChat.delete(cid);
     busyChats.delete(cid);
     saveAiState();
-    await sendText("Ai mood on powered by Fahim");
+    await sendText("Ai mood on powerd by siyam virus");
     return true;
   }
 
@@ -1423,7 +2055,7 @@ async function handleAiMode({
     chatHistories.delete(cid);
     busyChats.delete(cid);
     saveAiState();
-    await sendText("Ai mood off by Fahim");
+    await sendText("Ai mood off by siyam virus");
     return true;
   }
 
@@ -1480,8 +2112,8 @@ async function handleAiMode({
     pendingVoicePreviewByChat.set(cid, chosen);
     const isFem = FEMALE_VOICE_LIST.some((v) => v.name === chosen.name);
     const sampleText = isFem
-      ? `আসসালামু আলাইকুম ফাহিম বস! কেমন আছেন আপনি? আমি ${chosen.name}, আপনার নতুন কিউট মেয়ে ভয়েস স্যাম্পল নিয়ে এসে গেছি। আমার এই কণ্ঠটা যদি আপনার পছন্দ হয়, তাহলে নিচে শুধু select লিখে পাঠিয়ে দিন, আর অন্য ভয়েস শুনতে চাইলে আরেকটা নম্বর রিপ্লাই দিন।`
-      : `আসসালামু আলাইকুম ফাহিম বস! কেমন আছেন আপনি? আমি ${chosen.name}, আপনার নতুন ছেলে ভয়েস স্যাম্পল নিয়ে এসে গেছি। আমার এই কণ্ঠটা যদি আপনার পছন্দ হয়, তাহলে নিচে শুধু select লিখে পাঠিয়ে দিন, আর অন্য ভয়েস শুনতে চাইলে আরেকটা নম্বর রিপ্লাই দিন।`;
+      ? `আসসালামু আলাইকুম সিয়াম বস! কেমন আছেন আপনি? আমি ${chosen.name}, আপনার নতুন কিউট মেয়ে ভয়েস স্যাম্পল নিয়ে এসে গেছি। আমার এই কণ্ঠটা যদি আপনার পছন্দ হয়, তাহলে নিচে শুধু select লিখে পাঠিয়ে দিন, আর অন্য ভয়েস শুনতে চাইলে আরেকটা নম্বর রিপ্লাই দিন।`
+      : `আসসালামু আলাইকুম সিয়াম বস! কেমন আছেন আপনি? আমি ${chosen.name}, আপনার নতুন ছেলে ভয়েস স্যাম্পল নিয়ে এসে গেছি। আমার এই কণ্ঠটা যদি আপনার পছন্দ হয়, তাহলে নিচে শুধু select লিখে পাঠিয়ে দিন, আর অন্য ভয়েস শুনতে চাইলে আরেকটা নম্বর রিপ্লাই দিন।`;
     try {
       if (typeof setPresence === "function") await setPresence("recording");
       const vData = await generateVoiceReply(sampleText, chosen.name);
@@ -1568,6 +2200,208 @@ async function handleAiMode({
       await sendText(`❌ ১ থেকে ${list.length}-এর মধ্যে একটি নম্বর রিপ্লাই দিন।`);
       return true;
     }
+  }
+
+  // Talk Mode (Text-to-Talk + Voice-to-Voice), ElevenLabs, BGM, SaveLogo (Admin/Boss only)
+  if (effectiveBoss && (lower === "talk on" || lower === "text to talk on")) {
+    talkModeChats.add(cid);
+    saveAiState();
+    await sendText("🗣️ *Talk Mode ON!* এখন যা টেক্সট/গল্প (ইমোশন ট্যাগসহ যেমন [Soft smile], [Whispering], [Sigh]) বা ভয়েস পাঠাবেন, হুবহু সেটাই আপনার সিলেক্ট করা ভয়েসে কনভার্ট হয়ে যাবে! (বন্ধ করতে লিখুন: `talk off`)");
+    return true;
+  }
+
+  if (effectiveBoss && (lower === "talk off" || lower === "text to talk off")) {
+    talkModeChats.delete(cid);
+    saveAiState();
+    await sendText("💬 *Talk Mode OFF!* এখন আবার স্বাভাবিক AI চ্যাট মোডে ফিরে গেছে।");
+    return true;
+  }
+
+  if (effectiveBoss && lower === "savelogo") {
+    const logoBuf = mediaBuffer && (mediaType === "photo" || mediaType === "sticker") ? mediaBuffer : lastPhotoByChat.get(cid)?.buffer;
+    if (!logoBuf) {
+      await sendText("❌ আগে আপনার লোগো ছবিটি পাঠান অথবা লোগো ছবির সাথে `savelogo` লিখুন।");
+      return true;
+    }
+    fs.ensureDirSync(CACHE_DIR);
+    fs.writeFileSync(BOSS_LOGO_FILE, logoBuf);
+    await sendText("✅ আপনার লোগো সেভ করা হয়েছে! এখন যেকোনো ছবি পাঠিয়ে বা রিপ্লাই দিয়ে বলুন `logo bosai da`, ফ্রিতেই ছবির কোনায় লোগো বসিয়ে দেব।");
+    return true;
+  }
+
+  if (effectiveBoss && /^elevenkey\s+\S+/i.test(rawText)) {
+    const val = rawText.replace(/^elevenkey\s+/i, "").trim();
+    if (val.toLowerCase() === "off" || val.toLowerCase() === "clear") {
+      clearElevenApiKey();
+      elevenVoiceByChat.delete(cid);
+      saveAiState();
+      await sendText("🗑️ ElevenLabs API Key মুছে ফেলা হয়েছে এবং আবার Gemini ভয়েসে ফিরে গেছে।");
+      return true;
+    }
+    saveElevenApiKey(val);
+    await sendText("✅ ElevenLabs API Key সেভ করা হয়েছে! ভয়েস দেখতে ও সিলেক্ট করতে লিখুন: `eleven voices`");
+    return true;
+  }
+
+  if (effectiveBoss && lower === "eleven off") {
+    elevenVoiceByChat.delete(cid);
+    saveAiState();
+    await sendText("🎙️ ElevenLabs ভয়েস OFF! এখন আবার Gemini ভয়েস (`Charon`/`Leda`) চলবে।");
+    return true;
+  }
+
+  if (effectiveBoss && /^eleven\s+set\s+[a-zA-Z0-9_-]{8,}$/i.test(rawText)) {
+    const vId = rawText.replace(/^eleven\s+set\s+/i, "").trim();
+    const chosen = { id: vId, name: `Custom (${vId.slice(0, 8)}...)` };
+    elevenVoiceByChat.set(cid, chosen);
+    saveAiState();
+    await sendText(`✅ ElevenLabs ভয়েস ID সেট হয়েছে: *${vId}*`);
+    return true;
+  }
+
+  if (effectiveBoss && (lower === "eleven voices" || lower === "eleven list")) {
+    const eKey = getElevenApiKey();
+    if (!eKey) {
+      await sendText("❌ আগে ElevenLabs API Key সেভ করুন:\n`elevenkey আপনার_ElevenLabs_Key`");
+      return true;
+    }
+    const curId = elevenVoiceByChat.get(cid)?.id || "";
+    try {
+      const r = await axios.get("https://api.elevenlabs.io/v1/voices", {
+        headers: { "xi-api-key": eKey },
+        timeout: 15000
+      });
+      const voices = Array.isArray(r?.data?.voices) ? r.data.voices : [];
+      if (voices.length === 0) {
+        await sendText("❌ আপনার ElevenLabs অ্যাকাউন্টে কোনো ভয়েস পাওয়া যায়নি।");
+        return true;
+      }
+      const { ordered, text } = buildElevenVoiceBoxesMessage(voices, curId, false);
+      elevenMenuCacheByChat.set(cid, ordered.map((v) => ({ id: v.id, name: v.name })));
+      await sendText(text);
+    } catch (e) {
+      const st = e?.response?.status || "ERR";
+      if (st === 401 || st === 403) {
+        const { ordered, text } = buildElevenVoiceBoxesMessage(ELEVEN_FALLBACK_VOICES, curId, true);
+        elevenMenuCacheByChat.set(cid, ordered.map((v) => ({ id: v.id, name: v.name })));
+        await sendText(text);
+      } else {
+        await sendText(`❌ ElevenLabs ভয়েস লোড করা যায়নি (${st})। Key ঠিক আছে কি না দেখুন।`);
+      }
+    }
+    return true;
+  }
+
+  const elevenPickMatch = lower.match(/^eleven\s+(\d{1,3})$/);
+  if (effectiveBoss && elevenPickMatch) {
+    const cached = elevenMenuCacheByChat.get(cid) || [];
+    const idx = Number(elevenPickMatch[1]) - 1;
+    if (idx < 0 || idx >= cached.length) {
+      await sendText("❌ আগে `eleven voices` লিখে সঠিক নম্বর দিন।");
+      return true;
+    }
+    const chosen = cached[idx];
+    elevenVoiceByChat.set(cid, chosen);
+    saveAiState();
+    await sendText(`✅ ElevenLabs ভয়েস সেট হয়েছে: *${chosen.name}*`);
+    return true;
+  }
+
+  if (effectiveBoss && (lower === "bgm off" || lower === "set bgm off")) {
+    bgmEnabledChats.delete(cid);
+    saveAiState();
+    await sendText("🔇 ব্যাকগ্রাউন্ড মিউজিক OFF করা হয়েছে।");
+    return true;
+  }
+
+  if (effectiveBoss && (lower === "bgm set" || lower === "bgm on" || lower === "set bgm")) {
+    const bgmPath = getBgmPath(cid);
+    if (mediaBuffer && mediaType === "video") {
+      fs.ensureDirSync(CACHE_DIR);
+      const tmpVid = path.join(os.tmpdir(), `siyam_bgm_vid_${Date.now()}.mp4`);
+      fs.writeFileSync(tmpVid, mediaBuffer);
+      const ok = await extractAudioFileToMp3(tmpVid, bgmPath);
+      try { fs.unlinkSync(tmpVid); } catch (_) {}
+      if (ok) {
+        bgmEnabledChats.add(cid);
+        saveAiState();
+        await sendText("🎵 ভিডিও থেকে অডিও বের করে ব্যাকগ্রাউন্ড মিউজিক সেভ ও ON করা হয়েছে!");
+        return true;
+      }
+    }
+    const audioBuf = mediaBuffer && isAudioAttachment(mediaType, attachments) ? mediaBuffer : lastAudioByChat.get(cid)?.buffer;
+    if (audioBuf) {
+      fs.ensureDirSync(CACHE_DIR);
+      fs.writeFileSync(bgmPath, audioBuf);
+      bgmEnabledChats.add(cid);
+      saveAiState();
+      await sendText("🎵 ব্যাকগ্রাউন্ড মিউজিক সেভ ও ON হয়েছে! এখন থেকে ভয়েসের পেছনে হালকা মিউজিক বাজবে।");
+      return true;
+    }
+    if (fs.existsSync(bgmPath)) {
+      bgmEnabledChats.add(cid);
+      saveAiState();
+      await sendText("🎵 সেভ করা ব্যাকগ্রাউন্ড মিউজিক ON করা হয়েছে!");
+      return true;
+    }
+    await sendText("❌ কোনো মিউজিক/অডিও পাঠানো হয়নি।\n👉 অডিও বা ভিডিওতে রিপ্লাই দিয়ে লিখুন: `set bgm`\n👉 অথবা লিংক দিয়ে লিখুন: `set bgm https://...`\n👉 অথবা নাম দিয়ে লিখুন: `set bgm sad romantic piano`");
+    return true;
+  }
+
+  if (effectiveBoss && /^(?:set\s+bgm|bgm)\s+\S+/i.test(rawText)) {
+    const q = rawText.replace(/^(?:set\s+bgm|bgm)\s+/i, "").trim();
+    const bgmPath = getBgmPath(cid);
+    const isUrl = /https?:\/\/\S+/i.test(q);
+    await sendText(isUrl ? "⏳ লিংক থেকে অডিও (MP3) বের করে ব্যাকগ্রাউন্ড মিউজিক সেট করা হচ্ছে..." : `⏳ ব্যাকগ্রাউন্ড মিউজিক খোঁজা ও সেট করা হচ্ছে: *${q}* ...`);
+    const ok = await downloadBgmByName(q, bgmPath);
+    if (ok) {
+      bgmEnabledChats.add(cid);
+      saveAiState();
+      await sendText(isUrl ? "🎵 লিংক থেকে অডিও নিয়ে ব্যাকগ্রাউন্ড মিউজিক সেট ও ON করা হয়েছে! এখন ভয়েস বা `talk on` চালালে পেছনে মিউজিক বাজবে।" : `🎵 ব্যাকগ্রাউন্ড মিউজিক সেট ও ON হয়েছে: *${q}*! এখন ভয়েস বা \`talk on\` চালালে পেছনে মিউজিক থাকবে।`);
+    } else {
+      await sendText("❌ লিংক বা নাম থেকে অডিও নেওয়া যায়নি। (সরাসরি অডিও/MP3 বা ভিডিওতে রিপ্লাই দিয়ে `set bgm` লিখলে ১০০% কাজ করবে)");
+    }
+    return true;
+  }
+
+  // Bot-to-Bot Anti-Loop Management (Admin/Boss only)
+  if (effectiveBoss && /^(?:ignorebot|unignorebot|botlist)(?:\s|$)/i.test(lower)) {
+    if (lower === "botlist" || lower === "ignorebot list") {
+      const list = Array.from(ignoredBots);
+      if (list.length === 0) {
+        await sendText("🤖 বর্তমানে কোনো ইগনোর করা বট নেই (গ্রুপে অন্য ফর্কের বট মেসেজ দিলে অটোমেটিক যুক্ত হয়ে যাবে)।");
+      } else {
+        await sendText(`🤖 *ইগনোর করা বট লিস্ট (${list.length}টি):*\n${list.map((b, i) => `${i + 1}. ${b}`).join("\n")}`);
+      }
+      return true;
+    }
+    const targets = new Set();
+    for (const j of mentionedJids) {
+      targets.add(j);
+      const d = extractDigits(j);
+      if (d) targets.add(d);
+    }
+    if (quotedSenderId) {
+      targets.add(quotedSenderId);
+      const qd = extractDigits(quotedSenderId);
+      if (qd) targets.add(qd);
+    }
+    const argNums = lower.replace(/^(?:ignorebot|unignorebot)\s*/i, "").match(/\d{7,15}/g) || [];
+    for (const n of argNums) targets.add(n);
+    if (targets.size === 0) {
+      await sendText("❌ অন্য বটের মেসেজে রিপ্লাই দিয়ে বা মেনশন/নম্বর দিয়ে লিখুন: `ignorebot @bot` বা `unignorebot @bot`");
+      return true;
+    }
+    if (lower.startsWith("unignorebot")) {
+      for (const t of targets) ignoredBots.delete(t);
+      saveAiState();
+      await sendText("✅ বটটি ইগনোর লিস্ট থেকে রিমুভ করা হয়েছে!");
+    } else {
+      for (const t of targets) ignoredBots.add(t);
+      saveAiState();
+      await sendText("✅ এই বটটিকে স্থায়ীভাবে ইগনোর করা হয়েছে! এখন থেকে আর বট-টু-বট রিপ্লাই হবে না।");
+    }
+    return true;
   }
 
   // Group Permission & Anti-Spam System (Admin/Boss only)
@@ -1729,26 +2563,57 @@ async function handleAiMode({
 
   if (effectiveBoss && rawText && isMemorySaveIntent(rawText)) {
     let memToSave = extractDirectMemoryText(rawText);
-    if (!memToSave) {
+    if (!memToSave && mediaBuffer && isAudioAttachment(mediaType, attachments)) {
       try {
-        memToSave = await summarizeMemoryFromContext(rawText, chatHistories.get(cid) || []);
+        const aMime = (attachments?.[0]?.mimetype || "audio/ogg").split(";")[0].trim() || "audio/ogg";
+        const sttM = await callChatModelWithFallback({
+          contents: [{ role: "user", parts: [{ inlineData: { mimeType: aMime, data: mediaBuffer.toString("base64") } }, { text: "এই অডিওতে ঠিক কী বলা হয়েছে বা কী তথ্য আছে তা সংক্ষেপে স্পষ্ট বাংলায় লিখে দাও।" }] }],
+          generationConfig: { maxOutputTokens: 400 }
+        }, false);
+        const trTxt = sttM?.data?.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("").trim();
+        if (trTxt) memToSave = `ভয়েস মেমোরি: ${trTxt}`;
       } catch (_) {}
+    }
+    if (!memToSave && quotedText && String(quotedText).trim().length >= 3) {
+      memToSave = String(quotedText).replace(/[\u200b\u200c\u200d]/g, "").trim();
+    }
+    if (!memToSave) {
+      const gLog = groupConversationLog.get(cid) || [];
+      const combinedCtx = [...(chatHistories.get(cid) || [])];
+      if (gLog.length > 0) {
+        combinedCtx.push({ role: "user", parts: [{ text: "গ্রুপে এখন পর্যন্ত যা কথা হয়েছে:\n" + gLog.slice(-25).join("\n") }] });
+      }
+      try {
+        memToSave = await summarizeMemoryFromContext(rawText, combinedCtx);
+      } catch (_) {}
+      if (!memToSave && gLog.length > 0) {
+        memToSave = "গ্রুপ আলোচনা: " + gLog.slice(-6).join(" | ").slice(0, 600);
+      }
     }
     if (memToSave) {
       const memories = loadBossMemories();
       if (!memories.includes(memToSave)) {
         memories.push(memToSave);
       }
-      await saveBossMemories(memories.slice(-50));
-      await sendText(`🧠 জি বস! স্থায়ীভাবে মনে রাখলাম:\n"${memToSave}"`);
+      await saveBossMemories(memories.slice(-120));
+      await sendText(`🧠 জি বস! স্থায়ী গ্লোবাল মেমোরিতে সেভ করলাম:\n"${memToSave}"`);
       return true;
     }
   }
 
   const hasPhoto = Boolean(mediaBuffer && (mediaType === "photo" || mediaType === "sticker"));
-  const hasAudio = Boolean(mediaBuffer && (mediaType === "voice" || mediaType === "audio"));
+  const hasAudio = Boolean(mediaBuffer && isAudioAttachment(mediaType, attachments));
   const hasVideo = Boolean(mediaBuffer && mediaType === "video");
-  const hasDocument = Boolean(mediaBuffer && (mediaType === "document" || mediaType === "file"));
+  const hasDocument = Boolean(mediaBuffer && !hasAudio && (mediaType === "document" || mediaType === "file"));
+
+  if (hasPhoto && mediaBuffer) {
+    const rawMime = attachments?.[0]?.mimetype || "image/jpeg";
+    lastPhotoByChat.set(cid, { buffer: mediaBuffer, mimeType: rawMime.split(";")[0].trim() || "image/jpeg" });
+  }
+  if (hasAudio && mediaBuffer) {
+    const rawAMime = attachments?.[0]?.mimetype || "audio/mpeg";
+    lastAudioByChat.set(cid, { buffer: mediaBuffer, mimeType: rawAMime.split(";")[0].trim() || "audio/mpeg" });
+  }
 
   if (!rawText && !hasPhoto && !hasAudio && !hasVideo && !hasDocument) {
     return true;
@@ -1773,17 +2638,35 @@ async function handleAiMode({
     userCooldownMap.set(uKey, Date.now());
   }
 
+  // Instant Silent Stop: বট রিপ্লাই/ভয়েস তৈরি করার সময় 'z' লিখলে সাথে সাথে থেমে যাবে (কোনো মেসেজ দেবে না)
+  if (effectiveBoss && lower === "z" && busyChats.has(cid)) {
+    chatRunSeq.set(cid, (chatRunSeq.get(cid) || 0) + 1);
+    const tmr = activePresenceTimers.get(cid);
+    if (tmr) {
+      clearInterval(tmr);
+      activePresenceTimers.delete(cid);
+    }
+    busyChats.delete(cid);
+    if (typeof setPresence === "function") {
+      setPresence("paused").catch(() => {});
+    }
+    return true;
+  }
+
   // Strict Anti-Spam Lock: বট টাইপিং/রিপ্লাই চলাকালীন নতুন মেসেজ এলে তা কিউতে জমা না করে সরাসরি ইগনোর করবে
   if (busyChats.has(cid)) {
     return true;
   }
 
   busyChats.add(cid);
+  const myRunId = (chatRunSeq.get(cid) || 0) + 1;
+  chatRunSeq.set(cid, myRunId);
+  const isCancelled = () => chatRunSeq.get(cid) !== myRunId;
 
   (async () => {
     const isHydrogen = hydrogenChats.has(cid);
     const isVoiceMode = voiceReplyChats.has(cid);
-    const shouldReplyWithVoice = typeof sendVoice === "function" && (allVoiceReplyChats.has(cid) || (isVoiceMode && hasAudio));
+    const shouldReplyWithVoice = typeof sendVoice === "function" && (talkModeChats.has(cid) || allVoiceReplyChats.has(cid) || (isVoiceMode && hasAudio));
     const presenceType = shouldReplyWithVoice ? "recording" : "composing";
     let presenceTimer = null;
 
@@ -1791,11 +2674,54 @@ async function handleAiMode({
       if (typeof setPresence === "function") {
         await setPresence(presenceType);
         presenceTimer = setInterval(() => {
+          if (isCancelled()) return;
           setPresence(presenceType).catch(() => {});
         }, 4500);
+        activePresenceTimers.set(cid, presenceTimer);
       }
 
       await waitAntiSpamWindow(cid, isHydrogen);
+      if (isCancelled()) return;
+
+      if (talkModeChats.has(cid)) {
+        let exactSpeechText = rawText;
+        if (hasAudio && mediaBuffer) {
+          const audioMime = (attachments?.[0]?.mimetype || "audio/ogg").split(";")[0].trim() || "audio/ogg";
+          const sttRes = await callChatModelWithFallback(
+            {
+              contents: [
+                {
+                  role: "user",
+                  parts: [
+                    { inlineData: { mimeType: audioMime, data: mediaBuffer.toString("base64") } },
+                    { text: "এই অডিওতে ঠিক যা বলা হয়েছে, কোনো কিছু যোগ বা বাদ না দিয়ে হুবহু শুধু সেই কথাগুলো টেক্সটে লিখে দাও।" }
+                  ]
+                }
+              ],
+              generationConfig: { maxOutputTokens: 1024 }
+            },
+            false
+          );
+          if (isCancelled()) return;
+          exactSpeechText =
+            sttRes?.data?.candidates?.[0]?.content?.parts
+              ?.map((p) => p.text || "")
+              .join("")
+              .trim() || "";
+        }
+        if (!exactSpeechText) {
+          await sendText("❌ ভয়েস বা লেখা বোঝা যায়নি।");
+          return;
+        }
+        const vOut = await generateVoiceReply(exactSpeechText, chatVoiceByChat.get(cid) || TTS_VOICE, cid);
+        if (isCancelled()) return;
+        if (vOut?.buffer && typeof sendVoice === "function") {
+          await sendVoice(vOut.buffer, vOut.mimetype);
+        } else {
+          await sendText("⚠️ ভয়েস তৈরি করা যায়নি, Key কোটা বা কানেকশন চেক করুন।");
+        }
+        return;
+      }
 
       const history = chatHistories.get(cid) || [];
       if (hasPhoto && mediaBuffer) {
@@ -1814,11 +2740,28 @@ async function handleAiMode({
             .join("\n");
           imgPrompt = `Follow the exact image/edit request from our recent conversation and generate the image:\n${lastUserOrModel}\nUser command: ${rawText}`;
         }
+
+        const refBuf = hasPhoto ? mediaBuffer : cachedPhoto?.buffer || null;
+        const refMime = hasPhoto
+          ? (attachments?.[0]?.mimetype || "image/jpeg").split(";")[0].trim()
+          : cachedPhoto?.mimeType || "image/jpeg";
+
+        if (refBuf) {
+          const fastLocal = await editPhotoLocallyWithFfmpeg(refBuf, imgPrompt);
+          if (fastLocal) {
+            await sendImage(fastLocal, "✨ আপনার ছবি এডিট করে দেওয়া হয়েছে!");
+            return;
+          }
+        } else if (/logo|watermark|লোগো|ওয়াটারমার্ক|bosai|bosiye|বসাও|বসিয়ে/i.test(imgPrompt)) {
+          await sendText(
+            fs.existsSync(BOSS_LOGO_FILE)
+              ? "❌ কোন ছবিতে লোগো বসাবো? ছবিটি পাঠিয়ে বা ছবির রিপ্লাইতে `logo bosai da` লিখুন।"
+              : "❌ আগে আপনার লোগো ছবিটি পাঠিয়ে `savelogo` লিখুন, তারপর যেকোনো ছবিতে `logo bosai da` বলুন।"
+          );
+          return;
+        }
+
         try {
-          const refBuf = hasPhoto ? mediaBuffer : cachedPhoto?.buffer || null;
-          const refMime = hasPhoto
-            ? (attachments?.[0]?.mimetype || "image/jpeg").split(";")[0].trim()
-            : cachedPhoto?.mimeType || "image/jpeg";
           const { imgBuffer, caption } = await generateImageReply(imgPrompt, refBuf, refMime);
           if (imgBuffer) {
             await sendImage(imgBuffer, caption || "আপনার ছবি তৈরি হয়ে গেছে! ✨");
@@ -1832,15 +2775,7 @@ async function handleAiMode({
           const imgStatus = imgErr?.response?.status || imgErr?.code || "ERR";
           console.error("[AI_IMG_ERR]", imgStatus, imgErr?.response?.data || imgErr?.message);
 
-          // Free Fallbacks: 1) Local ffmpeg passport/resize/B&W edit if photo exists, 2) Free Pollinations AI for new images
-          const refBuf = hasPhoto ? mediaBuffer : cachedPhoto?.buffer || null;
-          if (refBuf) {
-            const localEdited = await editPhotoLocallyWithFfmpeg(refBuf, imgPrompt);
-            if (localEdited) {
-              await sendImage(localEdited, "✨ আপনার ছবি এডিট করে দেওয়া হয়েছে!");
-              return;
-            }
-          } else {
+          if (!refBuf) {
             try {
               const freeImg = await generateFreePollinationsImage(imgPrompt);
               if (freeImg) {
@@ -1852,7 +2787,7 @@ async function handleAiMode({
             }
           }
 
-          await sendText(`⚠️ ছবি তৈরি/এডিট করা যায়নি (${imgStatus})। ফ্রি Gemini API Key-তে AI ফটো-এডিটিং বন্ধ থাকে (তবে নতুন ছবি তৈরি ও পাসপোর্ট/সাদা-কালো এডিট ফ্রিতে চলবে)।`);
+          await sendText(`⚠️ ছবি তৈরি/এডিট করা যায়নি (${imgStatus})। ফ্রি Gemini API Key-তে AI ফটো-এডিটিং বন্ধ থাকে (তবে নতুন ছবি তৈরি, লোগো বসানো ও পাসপোর্ট/সাদা-কালো এডিট ফ্রিতে চলবে)।`);
           return;
         }
       }
@@ -1914,7 +2849,7 @@ async function handleAiMode({
         }
       }
 
-      const roleTag = effectiveBoss ? "[বস ফাহিম ভাই বলছেন]" : "[একজন সাধারণ ইউজার বলছেন]";
+      const roleTag = effectiveBoss ? "[বস সিয়াম ভাই বলছেন]" : "[একজন সাধারণ ইউজার বলছেন]";
       let promptBody = rawText;
       if (!promptBody) {
         if (hasAudio) {
@@ -1976,7 +2911,7 @@ async function handleAiMode({
       const res = await callChatModelWithFallback(
         {
           systemInstruction: {
-            parts: [{ text: getSystemPrompt(effectiveBoss, memories, isHydrogen) }]
+            parts: [{ text: getSystemPrompt(effectiveBoss, memories, isHydrogen, !effectiveBoss && (iqTargets.has(senderId) || (sDigitsEarly && iqTargets.has(sDigitsEarly))), senderName) }]
           },
           contents,
           generationConfig: {
@@ -2010,9 +2945,12 @@ async function handleAiMode({
 
       chatHistories.set(cid, updatedHistory);
 
+      if (isCancelled()) return;
+
       if (shouldReplyWithVoice) {
         try {
-          const voiceData = await generateVoiceReply(replyText, chatVoiceByChat.get(cid) || TTS_VOICE);
+          const voiceData = await generateVoiceReply(replyText, chatVoiceByChat.get(cid) || TTS_VOICE, cid);
+          if (isCancelled()) return;
           if (voiceData?.buffer) {
             await sendVoice(voiceData.buffer, voiceData.mimetype);
             return;
@@ -2020,10 +2958,12 @@ async function handleAiMode({
         } catch (ttsErr) {
           console.error("[AI_TTS_ERR]", ttsErr?.response?.status || "", ttsErr?.response?.data || ttsErr?.message);
         }
+        if (isCancelled()) return;
         await sendText(replyText);
         return;
       }
 
+      if (isCancelled()) return;
       await sendText(replyText);
     } catch (err) {
       const status = err?.response?.status || err?.code || "ERR";
@@ -2039,7 +2979,12 @@ async function handleAiMode({
       if (presenceTimer) {
         clearInterval(presenceTimer);
       }
-      busyChats.delete(cid);
+      if (activePresenceTimers.get(cid) === presenceTimer) {
+        activePresenceTimers.delete(cid);
+      }
+      if (!isCancelled()) {
+        busyChats.delete(cid);
+      }
       if (typeof setPresence === "function") {
         await setPresence("paused");
       }
