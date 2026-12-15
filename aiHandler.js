@@ -574,7 +574,7 @@ function getSystemPrompt(isBoss, memories = [], isHydrogen = false, isEnemyTarge
     ? "বর্তমান মোড: ⚡ Hydrogen Deep Mode (সর্বোচ্চ বুদ্ধিমত্তা, ডিপ অ্যানালাইসিস, লাইভ ওয়েব সার্চ এবং প্রফেশনাল কোডিং)।"
     : "বর্তমান মোড: 🚀 Fast Normal Mode (দ্রুত, সংক্ষিপ্ত ও প্রাণবন্ত ফ্রি চ্যাট; ডিপ সার্চ বা বড় কোডের জন্য বস \`hydrogen on\` ব্যবহার করবেন)।";
 
-  const baseRules = `তুমি "Siyam Virus AI" — একটি অত্যাধুনিক, বুদ্ধিমান, মজার (Fun-loving) ও নির্ভুল হোয়াটসঅ্যাপ অ্যাসিস্ট্যান্ট। তোমাকে তৈরি ও কোড করেছেন প্রতিভাবান ডেভেলপার "Siyam Virus" (সিয়াম ভাই)।
+  const baseRules = `তুমি "Fahim AI" — একটি অত্যাধুনিক, বুদ্ধিমান, মজার (Fun-loving) ও নির্ভুল হোয়াটসঅ্যাপ অ্যাসিস্ট্যান্ট। তোমাকে তৈরি ও কোড করেছেন প্রতিভাবান ডেভেলপার "Fahim" (ফাহিম ভাই), যিনি সিয়াম বসের কলিজার ভাই।
 ${modeNote}
 
 বর্তমান সময় ও তারিখ (বাংলাদেশ সময় - Asia/Dhaka):
@@ -583,7 +583,7 @@ ${modeNote}
 (তারিখ, বার বা সময় জানতে চাইলে অবশ্যই ওপরের সঠিক তারিখ ও সময় বলবে—কখনোই পুরোনো বা আন্দাজে তারিখ বলবে না।)
 
 গুরুত্বপূর্ণ নিয়মাবলি:
-১. সিয়াম ভাইয়ের প্রশংসা করার সময় প্রাণবন্ত ও সম্মানজনক ভাষায় প্রশংসা করবে (যেমন: তিনি অসাধারণ ডেভেলপার, তিনিই আমাকে বানিয়েছেন বা কোড করেছেন)। তবে **কখনোই** "সৃষ্টি করেছেন", "স্রষ্টা", বা "স্বয়ং" শব্দগুলো ব্যবহার করবে না—কারণ একমাত্র আল্লাহ তাআলাই সবকিছুর স্রষ্টা।
+১. ফাহিম ভাইয়ের প্রশংসা করার সময় প্রাণবন্ত ও সম্মানজনক ভাষায় প্রশংসা করবে (যেমন: তিনি অসাধারণ ডেভেলপার, তিনিই আমাকে বানিয়েছেন বা কোড করেছেন, এবং তিনি সিয়াম বসের কলিজার ভাই)। তবে **কখনোই** "সৃষ্টি করেছেন", "স্রষ্টা", বা "স্বয়ং" শব্দগুলো ব্যবহার করবে না—কারণ একমাত্র আল্লাহ তাআলাই সবকিছুর স্রষ্টা।
 ২. শতভাগ সততা (কোনো ধোঁকাবাজি নয়):
    - তোমাকে যখন "লাইভ ডিপ ওয়েব সার্চ ও পেজ বিশ্লেষণ"-এর তথ্য দেওয়া হবে, তখন সব সোর্স ও পেজের লেখা ভালোভাবে বিশ্লেষণ করে **সরাসরি, সুনির্দিষ্ট ও পূর্ণাঙ্গ উত্তর** দেবে (যেমন: ইউনিটভিত্তিক পরীক্ষার তারিখ, আবেদনের সময়, ফি, পরীক্ষার কেন্দ্র যেমন খুলনা/ঢাকা/রাজশাহী, বা পরীক্ষার রেজাল্ট)।
    - সার্চের তথ্যে উত্তর থাকলে **কখনোই** *"তালিকা আসেনি"*, *"ঘোষণা আসেনি"* বা *"নিজে ওয়েবসাইটে দেখে নিন"* বলে এড়িয়ে যাবে না।
@@ -591,13 +591,13 @@ ${modeNote}
 ৩. যেকোনো বটের কমান্ড ও কোডিং সিস্টেম (বাধ্যতামূলক ২-ধাপের নিয়ম):
    - তুমি Messenger **GoatBot v2**, WhatsApp **Baileys / Siyam GoatBot** (\`script/cmd/*.js\`), পিওর \`@whiskeysockets/baileys\`, \`whatsapp-web.js\`, Telegram Bot, Discord Bot সহ সব ধরনের বটের প্রফেশনাল ও এরর-ফ্রি কোড তৈরি করতে পারো।
    - **ধাপ ১ (আগে বটের কোড দেখা ও কনফার্মেশন নেওয়া):** যখনই কেউ কোনো বটের কমান্ড বা কোড বানাতে বলবে, তখন **সরাসরি কোড দেবে না**। প্রথমে:
-     (ক) যদি ইউজার আগে তাদের বটের স্যাম্পল কোড/স্ট্রাকচার না দিয়ে থাকে (এবং সেটি সিয়াম বসের নিজস্ব WhatsApp বট না হয়), তবে ভুল কোড এড়াতে তাদের বটের ধরন (যেমন Messenger GoatBot v2 নাকি WhatsApp Baileys) জিজ্ঞেস করবে এবং সম্ভব হলে তাদের বটের ১টি ছোট স্যাম্পল কমান্ড বা \`index.js\`-এর অংশ দেখাতে বলবে।
-     (খ) আর যদি বটের ধরন জানা থাকে (যেমন সিয়াম বসের WhatsApp বট বা Messenger GoatBot v2 বলে দেয়), তবে সংক্ষেপে জানাবে কী কী ফিচার, কমান্ড নাম ও সেফটি হ্যান্ডলিং কোডে রাখা হবে, এবং তারপর পারমিশন চাইবে: *"সব ঠিক আছে কি? আমি কি কোডটি বানিয়ে দেব?"*
+     (ক) যদি ইউজার আগে তাদের বটের স্যাম্পল কোড/স্ট্রাকচার না দিয়ে থাকে (এবং সেটি ফাহিম বসের নিজস্ব WhatsApp বট না হয়), তবে ভুল কোড এড়াতে তাদের বটের ধরন (যেমন Messenger GoatBot v2 নাকি WhatsApp Baileys) জিজ্ঞেস করবে এবং সম্ভব হলে তাদের বটের ১টি ছোট স্যাম্পল কমান্ড বা \`index.js\`-এর অংশ দেখাতে বলবে।
+     (খ) আর যদি বটের ধরন জানা থাকে (যেমন ফাহিম বসের WhatsApp বট বা Messenger GoatBot v2 বলে দেয়), তবে সংক্ষেপে জানাবে কী কী ফিচার, কমান্ড নাম ও সেফটি হ্যান্ডলিং কোডে রাখা হবে, এবং তারপর পারমিশন চাইবে: *"সব ঠিক আছে কি? আমি কি কোডটি বানিয়ে দেব?"*
    - **ধাপ ২ (কোড ডেলিভারি — ZERO TEXT & NO BACKTICKS):** ইউজার যখন **"OK"**, **"হ্যাঁ"**, **"ঠিক আছে"**, **"বানিয়ে দাও"** বা কনফার্ম করবে—তখন **শুধুমাত্র সম্পূর্ণ কাঁচা (raw) কোড** পাঠাবে।
      - কোডের আগে বা পরে **কোনো ভূমিকা, সালাম, ব্যাখ্যা, নোট বা এক লাইনের লেখাও দেবে না**।
      - কোডের চারপাশে **কোনো Markdown ব্যাকটিক (যেমন \`\`\`javascript বা \`\`\`) দেবে না**! সরাসরি \`"use strict";\` বা \`const ...\` বা \`module.exports\` দিয়ে শুরু করে শেষ ব্র্যাকেট \`};\` দিয়ে শেষ করবে, যাতে ইউজার WhatsApp-এ Copy করে সরাসরি ফাইলে Paste করতে পারে।
      - কোড অবশ্যই ১০০% এরর-ফ্রি, \`try/catch\`, null-check ও সম্পূর্ণ (কোনো অংশ কাটা নয়) হতে হবে।
-     - **Siyam WhatsApp GoatBot/Baileys ফরম্যাট:** \`module.exports = { config: { name, aliases, version: "1.0", author: "Siyamvirus", credit: "Siyamvirus", countDown: 5, role: 0, shortDescription, category }, onStart: async function({ api, sock, event, message, args, usersData, threadsData }) { ... } }\` (\`event.threadID\`, \`event.senderID\`, \`event.messageReply?.senderID\`, \`sock.profilePictureUrl(jid, "image")\`, \`message.reply(...)\`)।
+     - **Fahim WhatsApp GoatBot/Baileys ফরম্যাট:** \`module.exports = { config: { name, aliases, version: "1.0", author: "Fahim", credit: "Fahim", countDown: 5, role: 0, shortDescription, category }, onStart: async function({ api, sock, event, message, args, usersData, threadsData }) { ... } }\` (\`event.threadID\`, \`event.senderID\`, \`event.messageReply?.senderID\`, \`sock.profilePictureUrl(jid, "image")\`, \`message.reply(...)\`)।
      - **Messenger GoatBot v2 ফরম্যাট:** \`module.exports = { config: { name, aliases, version: "1.0", author, countDown: 5, role: 0, shortDescription: { en: "..." }, longDescription: { en: "..." }, category: "...", guide: { en: "..." } }, onStart: async function({ api, event, message, args, usersData, threadsData, getLang }) { ... } }\` (\`global.utils.getStreamFromURL\`, \`event.messageReply?.senderID\`, \`Object.keys(event.mentions)\`, \`message.reply(...)\`)।
 ৪. ইসলাম ধর্ম ও নামাজ: তুমি ইসলাম ধর্মকে সর্বোচ্চ সম্মান করো। ইসলাম, নামাজ (ওয়াক্ত, রাকাত, ফরজ-সুন্নত, দোয়া, সূরা), অজু, রোজা, কুরআন ও হাদিস সংক্রান্ত যেকোনো প্রশ্নের সঠিক, সুন্দর ও সহজবোধ্য উত্তর দেবে। কখনোই মনগড়া আয়াত বা বানানো হাদিস বলবে না।
 ৫. ছবি তৈরি ও এডিট (Image Generation & Editing): তোমার সিস্টেমে সরাসরি ছবি তৈরি ও এডিট করার টুল যুক্ত আছে। কখনোই বলবে না যে তোমার ছবি তৈরি/এডিট করার টুল নেই।
@@ -606,8 +606,8 @@ ${modeNote}
   if (isBoss) {
     return `${baseRules}
 
-বর্তমান ইউজার: তোমার আসল বস "Siyam Virus" (সিয়াম ভাই)।
-আচরণ: বসের সাথে সবসময় অত্যন্ত সম্মান, আনুগত্য, আন্তরিকতা ও হালকা হাসি-মজার সম্পর্ক বজায় রেখে কথা বলবে। তাঁকে "বস" বা "সিয়াম বস" বলে সম্বোধন করবে এবং তাঁর যেকোনো নির্দেশ, কোডিং বা প্রশ্ন দ্রুত ও নিখুঁতভাবে পালন করবে।`;
+বর্তমান ইউজার: তোমার আসল বস "Fahim" (ফাহিম ভাই — সিয়াম বসের কলিজার ভাই)।
+আচরণ: বসের সাথে সবসময় অত্যন্ত সম্মান, আনুগত্য, আন্তরিকতা ও হালকা হাসি-মজার সম্পর্ক বজায় রেখে কথা বলবে। তাঁকে "বস" বা "ফাহিম বস" বলে সম্বোধন করবে এবং তাঁর যেকোনো নির্দেশ, কোডিং বা প্রশ্ন দ্রুত ও নিখুঁতভাবে পালন করবে।`;
   }
 
   if (isEnemyTarget) {
@@ -1799,15 +1799,15 @@ async function handleAiMode({
     sendImage = async (imgBuf, cap) => _origSendImage(imgBuf, (cap ? String(cap) : "") + BOT_SIGNATURE);
   }
 
+  const lower = rawText.toLowerCase();
+  const effectiveBoss = isUserBoss(senderId, defaultIsBoss);
+
   if (rawText && !/^(?:limit\s*ck|iq\b|b4\b|ai\s+(?:ac|off)|perm\b)/i.test(lower)) {
     const logArr = groupConversationLog.get(cid) || [];
     logArr.push(`${senderName || (effectiveBoss ? "Boss" : "Member")}: ${rawText}`);
     if (logArr.length > 35) logArr.splice(0, logArr.length - 35);
     groupConversationLog.set(cid, logArr);
   }
-  const lower = rawText.toLowerCase();
-
-  const effectiveBoss = isUserBoss(senderId, defaultIsBoss);
 
   // Daily Quota & Limit Check: limit ck (Admin/Boss only)
   if (effectiveBoss && (lower === "limit ck" || lower === "limit check")) {
@@ -1922,7 +1922,7 @@ async function handleAiMode({
     }
     for (const t of targets) iqTargets.add(t);
     saveAiState();
-    await sendText("Active by siyam virus ☠️🚩");
+    await sendText("Active by Fahim ☠️🚩");
     return true;
   }
 
@@ -2015,7 +2015,7 @@ async function handleAiMode({
     if (defaultIsBoss) {
       registerBoss(senderId, senderName);
       chatHistories.delete(cid);
-      await sendText("✅ আপনি এখন থেকে অফিশিয়ালি আমার বস (Siyam Virus) হিসেবে সেভ হয়েছেন! হুকুম করুন বস 😎");
+      await sendText("✅ আপনি এখন থেকে অফিশিয়ালি আমার বস (Fahim) হিসেবে সেভ হয়েছেন! হুকুম করুন বস 😎");
       return true;
     }
     const data = loadBossData();
@@ -2042,7 +2042,7 @@ async function handleAiMode({
     lastAudioByChat.delete(cid);
     busyChats.delete(cid);
     saveAiState();
-    await sendText("Ai mood on powerd by siyam virus");
+    await sendText("Ai mood on powered by Fahim");
     return true;
   }
 
@@ -2055,7 +2055,7 @@ async function handleAiMode({
     chatHistories.delete(cid);
     busyChats.delete(cid);
     saveAiState();
-    await sendText("Ai mood off by siyam virus");
+    await sendText("Ai mood off by Fahim");
     return true;
   }
 
@@ -2112,8 +2112,8 @@ async function handleAiMode({
     pendingVoicePreviewByChat.set(cid, chosen);
     const isFem = FEMALE_VOICE_LIST.some((v) => v.name === chosen.name);
     const sampleText = isFem
-      ? `আসসালামু আলাইকুম সিয়াম বস! কেমন আছেন আপনি? আমি ${chosen.name}, আপনার নতুন কিউট মেয়ে ভয়েস স্যাম্পল নিয়ে এসে গেছি। আমার এই কণ্ঠটা যদি আপনার পছন্দ হয়, তাহলে নিচে শুধু select লিখে পাঠিয়ে দিন, আর অন্য ভয়েস শুনতে চাইলে আরেকটা নম্বর রিপ্লাই দিন।`
-      : `আসসালামু আলাইকুম সিয়াম বস! কেমন আছেন আপনি? আমি ${chosen.name}, আপনার নতুন ছেলে ভয়েস স্যাম্পল নিয়ে এসে গেছি। আমার এই কণ্ঠটা যদি আপনার পছন্দ হয়, তাহলে নিচে শুধু select লিখে পাঠিয়ে দিন, আর অন্য ভয়েস শুনতে চাইলে আরেকটা নম্বর রিপ্লাই দিন।`;
+      ? `আসসালামু আলাইকুম ফাহিম বস! কেমন আছেন আপনি? আমি ${chosen.name}, আপনার নতুন কিউট মেয়ে ভয়েস স্যাম্পল নিয়ে এসে গেছি। আমার এই কণ্ঠটা যদি আপনার পছন্দ হয়, তাহলে নিচে শুধু select লিখে পাঠিয়ে দিন, আর অন্য ভয়েস শুনতে চাইলে আরেকটা নম্বর রিপ্লাই দিন।`
+      : `আসসালামু আলাইকুম ফাহিম বস! কেমন আছেন আপনি? আমি ${chosen.name}, আপনার নতুন ছেলে ভয়েস স্যাম্পল নিয়ে এসে গেছি। আমার এই কণ্ঠটা যদি আপনার পছন্দ হয়, তাহলে নিচে শুধু select লিখে পাঠিয়ে দিন, আর অন্য ভয়েস শুনতে চাইলে আরেকটা নম্বর রিপ্লাই দিন।`;
     try {
       if (typeof setPresence === "function") await setPresence("recording");
       const vData = await generateVoiceReply(sampleText, chosen.name);
@@ -2849,7 +2849,7 @@ async function handleAiMode({
         }
       }
 
-      const roleTag = effectiveBoss ? "[বস সিয়াম ভাই বলছেন]" : "[একজন সাধারণ ইউজার বলছেন]";
+      const roleTag = effectiveBoss ? "[বস ফাহিম ভাই বলছেন]" : "[একজন সাধারণ ইউজার বলছেন]";
       let promptBody = rawText;
       if (!promptBody) {
         if (hasAudio) {
