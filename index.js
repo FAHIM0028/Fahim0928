@@ -725,10 +725,8 @@ function getMessageText(msg) {
   );
 }
 
-async function extractDecryptedAttachments(rawMsg, sock) {
-  const m = rawMsg?.message;
-  if (!m) return { attachments: [], primaryBuffer: null, mediaType: "" };
-
+function inspectMessageMedia(m) {
+  if (!m) return [];
   const items = [];
   if (m.imageMessage) {
     items.push({ type: "photo", mimetype: m.imageMessage.mimetype || "image/jpeg" });
@@ -748,11 +746,48 @@ async function extractDecryptedAttachments(rawMsg, sock) {
   }
   const docMsg = m.documentMessage || m.documentWithCaptionMessage?.message?.documentMessage;
   if (docMsg) {
+    const dMime = docMsg.mimetype || "application/octet-stream";
+    const dName = docMsg.fileName || "document";
+    const isAudioDoc = /^audio\//i.test(dMime) || /\.(mp3|wav|ogg|m4a|aac|flac|opus)$/i.test(dName);
     items.push({
-      type: "document",
-      mimetype: docMsg.mimetype || "application/octet-stream",
-      fileName: docMsg.fileName || "document"
+      type: isAudioDoc ? "audio" : "document",
+      mimetype: dMime,
+      fileName: dName
     });
+  }
+  return items;
+}
+
+async function extractDecryptedAttachments(rawMsg, sock) {
+  const m = rawMsg?.message;
+  if (!m) return { attachments: [], primaryBuffer: null, mediaType: "" };
+
+  let items = inspectMessageMedia(m);
+  let targetMsgForDownload = rawMsg;
+
+  if (items.length === 0) {
+    const ctxInfo =
+      m.extendedTextMessage?.contextInfo ||
+      m.imageMessage?.contextInfo ||
+      m.videoMessage?.contextInfo ||
+      m.documentMessage?.contextInfo ||
+      m.documentWithCaptionMessage?.message?.documentMessage?.contextInfo ||
+      null;
+    const quoted = ctxInfo?.quotedMessage;
+    if (quoted) {
+      const qItems = inspectMessageMedia(quoted);
+      if (qItems.length > 0) {
+        items = qItems;
+        targetMsgForDownload = {
+          key: {
+            remoteJid: rawMsg.key?.remoteJid,
+            id: ctxInfo.stanzaId || rawMsg.key?.id,
+            participant: ctxInfo.participant || undefined
+          },
+          message: quoted
+        };
+      }
+    }
   }
 
   if (items.length === 0) {
@@ -762,7 +797,7 @@ async function extractDecryptedAttachments(rawMsg, sock) {
   let decryptedBuf = null;
   try {
     const downloaded = await downloadMediaMessage(
-      rawMsg,
+      targetMsgForDownload,
       "buffer",
       {},
       {
@@ -777,10 +812,11 @@ async function extractDecryptedAttachments(rawMsg, sock) {
     }
   } catch (_) {}
 
-  const attachments = items.map((it, idx) => ({
+  const attachments = items.map((it, idx2) => ({
     type: it.type,
     mimetype: it.mimetype,
-    buffer: idx === 0 && decryptedBuf ? decryptedBuf : null
+    fileName: it.fileName || "",
+    buffer: idx2 === 0 && decryptedBuf ? decryptedBuf : null
   }));
 
   return {
